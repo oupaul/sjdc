@@ -8,7 +8,7 @@
   <% for (const p of periods) { %>
   <button class="sub" name="period" value="<%= p.n %>" <% if (p.from === from && p.to === to) { %>aria-current="true"<% } %>><%= p.label %> <%= p.from.slice(5).replace('-', '/') %> ～ <%= p.to.slice(5).replace('-', '/') %></button>
   <% } %>
-  <% if (user.role === 'admin') { %>
+  <% if (can.attendance === 'all') { %>
   <fieldset class="people">
     <legend>人員（不勾＝全部）</legend>
     <% for (const u of users) { %><label><input type="checkbox" name="emp" value="<%= u.user_id %>" <%= emps.includes(u.user_id) ? 'checked' : '' %>><%= u.name %></label><% } %>
@@ -66,7 +66,7 @@
 </div>
 <% } %>
 
-<% if (user.role === 'admin') { %>
+<% if (can.syncAttendance) { %>
 <div class="card">
   <h2>從筋斗雲同步 <%= from %> ～ <%= to %></h2>
   <p class="hint">打卡按「每人每月」扣考勤匯出額度（26 日到次月 25 日跨兩個月，每人扣 2 筆），請假、加班每筆扣 1 筆。重新同步會再扣。</p>
@@ -76,6 +76,8 @@
     <button>同步<%= emps.length ? `勾選的 ${emps.length} 人` : `全部 ${users.length} 人` %></button>
   </form>
 </div>
+<% } %>
+<% if (can.role === 'admin') { %>
 <div class="card">
   <h2>假日設定</h2>
   <p class="hint">週六、日預設為休假日。請填國定假日和補班日，日期格式 2027-01-01，可用空白或換行分隔。</p>

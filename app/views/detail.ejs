@@ -2,8 +2,8 @@
 <% const d = r.data; const row = (label, value) => ({ label, value }); %>
 <h1>維護記錄單 <span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : '草稿' %></span></h1>
 <p class="actions">
-  <% if (r.source === 'draft') { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
-  <a class="btn sub" href="/new?from=<%= r.id %>">複製成新紀錄</a>
+  <% if (editable) { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
+  <% if (can.create) { %><a class="btn sub" href="/new?from=<%= r.id %>">複製成新紀錄</a><% } %>
 </p>
 <div class="card">
 <dl>

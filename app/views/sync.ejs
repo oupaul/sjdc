@@ -1,0 +1,20 @@
+<%- include('head') %>
+<h1>同步資料</h1>
+<% if (message) { %><p class="card notice" role="status"><%= message %></p><% } %>
+<div class="card">
+  <h2>同步維護紀錄</h2>
+  <p class="hint">依任務日期取回。每取回一筆任務扣一筆任務匯出額度，重抓會再扣。</p>
+  <form method="post" action="/admin/sync/jobs" class="filters" data-confirm="會扣任務匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>起日<input type="date" name="from" required></label><label>迄日<input type="date" name="to" required></label>
+    <button>同步紀錄</button>
+  </form>
+</div>
+<div class="card">
+  <h2>客戶資料</h2>
+  <p class="hint">本機 <%= customers %> 筆。<%= synced ? `上次同步 ${synced}，只取異動。` : '首次同步會取回全部（約 165 筆客戶匯出額度）。' %></p>
+  <form method="post" action="/admin/sync/customers" data-confirm="會扣客戶匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button>同步客戶</button>
+  </form>
+</div>
+<%- include('foot') %>

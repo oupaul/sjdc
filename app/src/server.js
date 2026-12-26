@@ -7,6 +7,7 @@ const attendance = require('./attendance');
 const parttime = require('./parttime');
 const tasks = require('./tasks');
 const apikey = require('./apikey');
+const perm = require('./perm');
 const { toXlsx } = require('./xlsx');
 const { KEYS, compute, replyText } = require('./fields');
 
@@ -40,20 +41,40 @@ app.post('/login', (req, res) => {
 app.use('/api/v1', require('./api'));
 
 app.use(auth.session);
+app.use((req, res, next) => {
+  req.user.perm = res.locals.can = perm.forUser(req.user);
+  res.locals.path = req.path;
+  res.locals.roles = perm.ROLES;
+  next();
+});
+const deny = (res) => res.status(403).send('沒有權限');
+// need('tasks')：勾選項目需開啟、範圍項目不可為「不開放」
+const need = (...keys) => (req, res, next) =>
+  (keys.every((k) => req.user.perm[k] && req.user.perm[k] !== 'none') ? next() : deny(res));
+const isOwner = (req, r) => r.owners.includes(`,${req.user.user_id},`);
+const canEdit = (req, r) => r.source === 'draft' && req.user.perm.create && (req.user.role === 'admin' || isOwner(req, r));
 app.post('/logout', (req, res) => { auth.logout(req); res.redirect('/login'); });
 
-// 工程師只能看到指派給自己或自己建立的紀錄
+// 範圍為「自己」時，只能看到指派給自己或自己建立的紀錄
 function findRecord(req) {
   const r = db.prepare('SELECT * FROM records WHERE id=?').get(Number(req.params.id) || 0);
-  if (!r || (req.user.role !== 'admin' && !r.owners.includes(`,${req.user.user_id},`))) return null;
+  if (!r || req.user.perm.records === 'none') return null;
+  if (req.user.perm.records !== 'all' && !isOwner(req, r)) return null;
   return { ...r, data: JSON.parse(r.data) };
 }
 
+// 沒有紀錄查詢權限的人，首頁導向第一個可用的功能
 app.get('/', (req, res) => {
+  const can = req.user.perm;
+  if (can.records === 'none') {
+    const to = [['/new', can.create], ['/attendance', can.attendance !== 'none'], ['/parttime', can.parttime !== 'none'],
+      ['/tasks', can.tasks], ['/sync', can.syncData]].find(([, ok]) => ok);
+    return to ? res.redirect(to[0]) : deny(res);
+  }
   const q = str(req.query.q).trim(), from = str(req.query.from), to = str(req.query.to);
   const page = Math.max(1, Number(req.query.page) || 1);
   const where = ['1=1'], args = [];
-  if (req.user.role !== 'admin') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
+  if (can.records !== 'all') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
   if (q) { where.push('(instr(cust_name,?)>0 OR instr(job_id,?)>0 OR instr(data,?)>0)'); args.push(q, q, q); }
   if (from) { where.push('call_date>=?'); args.push(from); }
   if (to) { where.push('call_date<=?'); args.push(to); }
@@ -64,10 +85,10 @@ app.get('/', (req, res) => {
   res.render('list', { rows, total, page, q, from, to });
 });
 
-app.get('/records/:id', (req, res) => {
+app.get('/records/:id', need('records'), (req, res) => {
   const r = findRecord(req);
   if (!r) return res.status(404).send('查無紀錄');
-  res.render('detail', { r, client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+  res.render('detail', { r, editable: canEdit(req, r), client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
 });
 
 function formView(req, res, record, error = '') {
@@ -76,7 +97,7 @@ function formView(req, res, record, error = '') {
   res.render('form', { record, customers, options: JSON.parse(get('options') || '{}'), error });
 }
 
-app.get('/new', (req, res) => {
+app.get('/new', need('create'), (req, res) => {
   const copy = req.query.from ? findRecord({ user: req.user, params: { id: req.query.from } }) : null;
   const today = new Date().toLocaleDateString('sv-SE');
   const data = copy ? { ...copy.data, job_no: '', extra: undefined } : { call_date: today, start_date: today, end_date: today };
@@ -84,13 +105,13 @@ app.get('/new', (req, res) => {
   formView(req, res, { id: '', data });
 });
 
-app.get('/records/:id/edit', (req, res) => {
+app.get('/records/:id/edit', need('create'), (req, res) => {
   const r = findRecord(req);
-  if (!r || r.source !== 'draft') return res.status(404).send('只能編輯本系統建立的草稿');
+  if (!r || !canEdit(req, r)) return res.status(404).send('只能編輯本系統建立的草稿');
   formView(req, res, r);
 });
 
-app.post('/save', (req, res) => {
+app.post('/save', need('create'), (req, res) => {
   const b = req.body;
   const data = Object.fromEntries(KEYS.map((k) => [k, str(b[k]).replace(/\r\n/g, '\n').trim()]));
   const list = (v) => (Array.isArray(v) ? v : [v]).map(str);
@@ -101,8 +122,9 @@ app.post('/save', (req, res) => {
   data.calc_hours = data.hours;
 
   const id = Number(b.id) || 0;
-  const old = id ? findRecord({ user: req.user, params: { id } }) : null;
-  if (id && old?.source !== 'draft') return res.status(404).send('查無草稿');
+  const found = id ? db.prepare('SELECT * FROM records WHERE id=?').get(id) : null;
+  const old = found && canEdit(req, found) ? { ...found, data: JSON.parse(found.data) } : null;
+  if (id && !old) return res.status(404).send('查無草稿');
   if (!data.cust_name) return formView(req, res, { id: b.id || '', data }, '請填寫客戶名稱');
   if (data.start_time && data.end_time && data.start_date && !data.hours) {
     return formView(req, res, { id: b.id || '', data }, '完成時間早於開始時間');
@@ -116,15 +138,15 @@ app.post('/save', (req, res) => {
   if (old) {
     db.prepare('UPDATE records SET job_id=?, cust_name=?, call_date=?, data=?, updated=? WHERE id=?')
       .run(data.job_no, data.cust_name, data.call_date, JSON.stringify(data), stamp, id);
-    return res.redirect(`/records/${id}`);
+    return res.redirect(req.user.perm.records === 'none' ? '/new' : `/records/${id}`);
   }
   const info = db.prepare(`INSERT INTO records(source,job_id,owners,cust_name,call_date,data,updated)
     VALUES('draft',?,?,?,?,?,?)`)
     .run(data.job_no, `,${req.user.user_id},`, data.cust_name, data.call_date, JSON.stringify(data), stamp);
-  res.redirect(`/records/${info.lastInsertRowid}`);
+  res.redirect(req.user.perm.records === 'none' ? '/new' : `/records/${info.lastInsertRowid}`);
 });
 
-// 考勤：工程師只能看自己，管理員可看全部
+// 考勤：依權限只看自己或全部
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isDate = (v) => /^20\d\d-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 // 沒給或不合理的區間一律回本期
@@ -146,10 +168,12 @@ function attendanceData(user, query) {
   const users = activeUsers().filter((u) => !part.has(u.user_id));
   // emps 空陣列代表全部；工程師固定只有自己
   const picked = [].concat(query.emp || []);
-  const emps = user.role === 'admin' ? users.map((u) => u.user_id).filter((id) => picked.includes(id)) : [user.user_id];
-  const reports = users.filter((u) => !emps.length || emps.includes(u.user_id))
+  const all = user.perm.attendance === 'all';
+  const visible = all ? users : users.filter((u) => u.user_id === user.user_id);
+  const emps = all ? users.map((u) => u.user_id).filter((id) => picked.includes(id)) : [user.user_id];
+  const reports = visible.filter((u) => !emps.length || emps.includes(u.user_id))
     .map((u) => ({ id: u.user_id, name: u.name, ...attendance.report(u.user_id, from, to) }));
-  return { from, to, warn, users, emps, reports, details: emps.length ? reports : [] };
+  return { from, to, warn, users: visible, emps, reports, details: emps.length ? reports : [] };
 }
 
 const attendanceView = (req, res, query, message = '') => {
@@ -162,8 +186,10 @@ const attendanceView = (req, res, query, message = '') => {
     }),
   });
 };
-const isPartTimeUser = (user) => user.role !== 'admin' && parttime.partTimeIds().has(user.user_id);
-app.get('/attendance', (req, res) => (isPartTimeUser(req.user) ? res.redirect('/parttime') : attendanceView(req, res, req.query)));
+app.get('/attendance', (req, res) => {
+  if (req.user.perm.attendance !== 'none') return attendanceView(req, res, req.query);
+  return req.user.perm.parttime !== 'none' ? res.redirect('/parttime') : deny(res);
+});
 
 function parttimeData(user, query) {
   const n = { 0: 0, '-1': -1 }[query.pick];
@@ -175,7 +201,7 @@ function parttimeData(user, query) {
   const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   const everyone = activeUsers();
   const part = parttime.partTimeIds();
-  const users = everyone.filter((u) => part.has(u.user_id) && (user.role === 'admin' || u.user_id === user.user_id));
+  const users = everyone.filter((u) => part.has(u.user_id) && (user.perm.parttime === 'all' || u.user_id === user.user_id));
   const picked = [].concat(query.emp || []);
   const emps = users.map((u) => u.user_id).filter((id) => picked.includes(id));
   const reports = users.filter((u) => !emps.length || emps.includes(u.user_id))
@@ -188,9 +214,9 @@ const parttimeView = (req, res, query, message = '') => res.render('parttime', {
   manual: JSON.parse(get('parttime') || '[]'),
   months: [['本月', 0], ['上月', -1]].map(([label, n]) => ({ label, n, month: parttime.month(today(), n) })),
 });
-app.get('/parttime', (req, res) => parttimeView(req, res, req.query));
+app.get('/parttime', need('parttime'), (req, res) => parttimeView(req, res, req.query));
 
-app.get('/parttime.csv', (req, res) => {
+app.get('/parttime.csv', need('parttime'), (req, res) => {
   const { month, reports } = parttimeData(req.user, req.query);
   const detail = req.query.type === 'detail';
   const rows = detail ? [['姓名', '日期', '簽到', '簽退', '分鐘', '小時', '班別', '備註']]
@@ -206,7 +232,7 @@ app.get('/parttime.csv', (req, res) => {
   res.attachment(`parttime-${detail ? 'detail' : 'summary'}-${month}.csv`).send(attendance.toCsv(rows));
 });
 
-app.get('/attendance.csv', (req, res) => {
+app.get('/attendance.csv', need('attendance'), (req, res) => {
   const { from, to, reports } = attendanceData(req.user, req.query);
   const rows = [['姓名', '日期', '班別', '簽到', '簽退', '遲到分', '早退分', '狀態']];
   for (const r of reports) {
@@ -215,15 +241,45 @@ app.get('/attendance.csv', (req, res) => {
   res.attachment(`attendance-${from}_${to}.csv`).send(attendance.toCsv(rows));
 });
 
-// 管理：同步與測試帳號
-app.use('/admin', auth.adminOnly);
-const adminView = (res, message = '', newKey = '') => res.render('admin', {
-  message, newKey, apiKey: apikey.info(),
-  users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass FROM users WHERE enabled=1 ORDER BY name').all(),
-  customers: db.prepare('SELECT count(*) n FROM customers').get().n,
-  synced: get('cust_synced'),
+// /admin 之下預設只給管理員；同步動作另依勾選的權限開放（不在表內的路徑一律視為管理員限定）
+const SYNC_PERMS = {
+  '/attendance/sync': ['syncAttendance', 'attendance'], '/parttime/sync': ['syncAttendance', 'parttime'],
+  '/tasks/sync': ['syncData', 'tasks'], '/sync/jobs': ['syncData'], '/sync/customers': ['syncData'],
+};
+app.use('/admin', (req, res, next) => {
+  if (req.user.role === 'admin') return next();
+  const keys = SYNC_PERMS[req.path];
+  return keys ? need(...keys)(req, res, next) : deny(res);
 });
+const syncView = (res, message = '') => res.render('sync', {
+  message, customers: db.prepare('SELECT count(*) n FROM customers').get().n, synced: get('cust_synced'),
+});
+app.get('/sync', need('syncData'), (req, res) => syncView(res));
+const adminView = (res, message = '', newKey = '') => {
+  const part = parttime.partTimeIds();
+  res.render('admin', {
+    message, newKey, apiKey: apikey.info(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass FROM users WHERE enabled=1 ORDER BY name').all()
+      .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
+  });
+};
 app.get('/admin', (req, res) => adminView(res));
+app.post('/admin/perms', (req, res) => {
+  const picked = req.body.p || {};
+  // 沒勾的核取方塊不會送出，需補成 false
+  perm.save(Object.fromEntries(Object.keys(perm.table()).map((role) => [role, {
+    ...picked[role], ...Object.fromEntries(Object.keys(perm.FLAGS).map((k) => [k, picked[role]?.[k] === '1'])),
+  }])));
+  adminView(res, '已儲存角色權限');
+});
+app.post('/admin/role', (req, res) => {
+  const id = str(req.body.user_id), role = str(req.body.role);
+  if (!Object.hasOwn(perm.ROLES, role)) return adminView(res, '角色不正確');
+  // 不能改自己，避免最後一位管理員把自己降級
+  if (id === req.user.user_id) return adminView(res, '不能變更自己的角色');
+  db.prepare('UPDATE users SET role=? WHERE user_id=?').run(role, id);
+  adminView(res, '已更新角色');
+});
 app.post('/admin/apikey/generate', (req, res) => adminView(res, '', apikey.generate()));
 app.post('/admin/apikey/disable', (req, res) => {
   apikey.disable();
@@ -260,8 +316,8 @@ const tasksView = (req, res, query, message = '') => {
     syncTo: data.basis === 'task' ? (data.to < today() ? data.to : today()) : (later < today() ? later : today()),
   });
 };
-app.get('/tasks', auth.adminOnly, (req, res) => tasksView(req, res, req.query));
-app.get('/tasks.xlsx', auth.adminOnly, (req, res) => {
+app.get('/tasks', need('tasks'), (req, res) => tasksView(req, res, req.query));
+app.get('/tasks.xlsx', need('tasks'), (req, res) => {
   const { from, to, rows } = tasksData(req.query);
   res.attachment(`performance-${from}_${to}.xlsx`).send(toXlsx([tasks.HEADERS, ...rows]));
 });
@@ -323,23 +379,25 @@ app.post('/admin/attendance/sync', async (req, res) => {
 });
 
 app.post('/admin/sync/:what', async (req, res) => {
-  if (busy) return adminView(res, '另一個同步正在執行');
+  // 任務與客戶在「同步資料」頁，員工與下拉選項在「系統設定」
+  const view = ['jobs', 'customers'].includes(req.params.what) ? syncView : adminView;
+  if (busy) return view(res, '另一個同步正在執行');
   busy = true;
   try {
     const what = req.params.what;
     if (what === 'users') adminView(res, `已同步 ${await store.syncUsers()} 位啟用員工`);
     else if (what === 'options') { await store.syncOptions(); adminView(res, '已更新下拉選項'); }
-    else if (what === 'customers') adminView(res, `已取回 ${await store.syncCustomers()} 筆客戶`);
+    else if (what === 'customers') view(res, `已取回 ${await store.syncCustomers()} 筆客戶`);
     else if (what === 'jobs') {
       const from = str(req.body.from), to = str(req.body.to);
       const span = (Date.parse(to) - Date.parse(from)) / 86400000;
-      if (!(span >= 0 && span <= 92)) return adminView(res, '日期區間需在 93 天內');
+      if (!(span >= 0 && span <= 92)) return view(res, '日期區間需在 93 天內');
       const r = await store.syncJobs(from, to);
-      adminView(res, `取回 ${r.jobs} 筆任務（扣 ${r.jobs} 筆額度），其中維護紀錄 ${r.records} 筆`);
+      view(res, `取回 ${r.jobs} 筆任務（扣 ${r.jobs} 筆額度），其中維護紀錄 ${r.records} 筆`);
     } else res.status(404).send('無此項目');
   } catch (e) {
     console.error('sync failed:', e.message);
-    adminView(res, `同步失敗：${e.message}`);
+    view(res, `同步失敗：${e.message}`);
   } finally { busy = false; }
 });
 

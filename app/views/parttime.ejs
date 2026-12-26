@@ -7,7 +7,7 @@
   <% for (const p of months) { %>
   <button class="sub" name="pick" value="<%= p.n %>" <% if (p.month === month) { %>aria-current="true"<% } %>><%= p.label %> <%= p.month %></button>
   <% } %>
-  <% if (user.role === 'admin' && users.length) { %>
+  <% if (can.parttime === 'all' && users.length) { %>
   <fieldset class="people">
     <legend>兼職人員（不勾＝全部）</legend>
     <% for (const u of users) { %><label><input type="checkbox" name="emp" value="<%= u.user_id %>" <%= emps.includes(u.user_id) ? 'checked' : '' %>><%= u.name %></label><% } %>
@@ -56,8 +56,7 @@
 </div>
 <% } %>
 
-<% if (user.role === 'admin') { %>
-<% if (reports.length) { %>
+<% if (can.syncAttendance && reports.length) { %>
 <div class="card">
   <h2>從筋斗雲同步 <%= month %> 打卡</h2>
   <p class="hint">只同步打卡，每人扣 1 筆考勤匯出額度。重新同步會再扣。</p>
@@ -69,6 +68,7 @@
   </form>
 </div>
 <% } %>
+<% if (can.role === 'admin') { %>
 <div class="card">
   <h2>兼職名單</h2>
   <p class="hint">班別名稱含「兼職」者同步後會自動列入。新進人員還沒同步過，可在這裡指定。</p>

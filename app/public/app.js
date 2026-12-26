@@ -12,6 +12,11 @@ document.querySelectorAll('form[data-confirm]').forEach((f) =>
 document.querySelectorAll('[data-check]').forEach((btn) => btn.addEventListener('click', () =>
   btn.closest('fieldset').querySelectorAll('input[type=checkbox]').forEach((i) => { i.checked = !!btn.dataset.check; })));
 
+document.querySelector('[data-menu]')?.addEventListener('click', (e) => {
+  const open = document.getElementById('menu').classList.toggle('open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+});
+
 const sheet = document.querySelector('.sheet');
 if (sheet) {
   const el = (n) => sheet.elements.namedItem(n);

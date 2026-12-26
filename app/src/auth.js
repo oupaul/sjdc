@@ -41,7 +41,6 @@ function session(req, res, next) {
   next();
 }
 
-const adminOnly = (req, res, next) => (req.user.role === 'admin' ? next() : res.status(403).send('沒有權限'));
 const logout = (req) => { const t = cookie(req); if (t) db.prepare('DELETE FROM sessions WHERE token=?').run(t); };
 
-module.exports = { hash, login, logout, session, adminOnly };
+module.exports = { hash, login, logout, session };

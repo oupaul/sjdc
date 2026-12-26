@@ -62,6 +62,7 @@
   </table>
 </div>
 
+<% if (can.syncData) { %>
 <div class="card">
   <h2>從筋斗雲同步完成任務</h2>
   <p class="hint">每取回一筆任務扣 1 筆任務匯出額度，重新同步會再扣。筋斗雲按「任務時間」取資料。依叫修日期匯出時，迄日預設多抓兩週。</p>
@@ -74,4 +75,5 @@
     <button>同步</button>
   </form>
 </div>
+<% } %>
 <%- include('foot') %>
