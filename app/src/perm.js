@@ -5,19 +5,19 @@ const { partTimeIds } = require('./parttime');
 const ROLES = { engineer: '同仁', parttime: '兼職', manager: '主管', admin: '管理員' };
 const SCOPED = { records: '紀錄查詢', attendance: '考勤', parttime: '兼職工時' };
 const FLAGS = {
-  create: '新增紀錄單', tasks: '績效匯出（涉及獎金）',
+  create: '新增紀錄單', review: '審核送出（扣額度）', tasks: '績效匯出（涉及獎金）',
   syncAttendance: '同步考勤（扣額度）', syncData: '同步任務與客戶（扣額度）',
 };
 const SCOPES = { none: '不開放', own: '自己', all: '全部' };
 
-const preset = (records, attendance, parttime) =>
-  ({ records, attendance, parttime, create: true, tasks: false, syncAttendance: false, syncData: false });
+const preset = (records, attendance, parttime, review = false) =>
+  ({ records, attendance, parttime, create: true, review, tasks: false, syncAttendance: false, syncData: false });
 const DEFAULTS = {
   engineer: preset('own', 'own', 'none'),
   parttime: preset('own', 'none', 'own'),
-  manager: preset('all', 'all', 'all'),
+  manager: preset('all', 'all', 'all', true),
 };
-const ADMIN = { records: 'all', attendance: 'all', parttime: 'all', create: true, tasks: true, syncAttendance: true, syncData: true };
+const ADMIN = { records: 'all', attendance: 'all', parttime: 'all', create: true, review: true, tasks: true, syncAttendance: true, syncData: true };
 
 // 只接受已知的角色、項目與值；缺的沿用預設
 function clean(input) {

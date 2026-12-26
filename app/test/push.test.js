@@ -22,6 +22,7 @@ const data = {
 
 test('送到筋斗雲：欄位、只送一次、結果不明與自動登錄', async (t) => {
   db.prepare("INSERT INTO users(user_id,name,role,enabled) VALUES('me','王一','engineer',1)").run();
+  db.prepare("INSERT INTO users(user_id,name,role,enabled) VALUES('lead','李主管','manager',1)").run();
   db.prepare("INSERT INTO customers VALUES('C1','甲公司',1,'{}')").run();
   const add = (d) => Number(db.prepare("INSERT INTO records(source,job_id,owners,cust_name,call_date,data,updated) VALUES('draft',?,',me,',?,'2026-12-01',?,'')")
     .run(d.job_no, d.cust_name, JSON.stringify(d)).lastInsertRowid);
@@ -38,37 +39,85 @@ test('送到筋斗雲：欄位、只送一次、結果不明與自動登錄', as
   const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await new Promise((ok) => server.once('listening', ok));
-  const cookie = `sid=${auth.start('me')}`;
-  const req = async (p, body) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`, { method: body ? 'POST' : 'GET', headers: { cookie }, body: body && new URLSearchParams(body), redirect: 'manual' });
-    return { status: r.status, text: await r.text(), to: r.headers.get('location') };
+  const as = async (user) => {
+    const cookie = `sid=${auth.start(user)}`;
+    const req = async (p, body) => {
+      const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`, { method: body ? 'POST' : 'GET', headers: { cookie }, body: body && new URLSearchParams(body), redirect: 'manual' });
+      return { status: r.status, text: await r.text(), to: decodeURIComponent(r.headers.get('location') || '').replaceAll('+', ' ') };
+    };
+    const csrf = /name="_csrf" value="([^"]+)"/.exec((await req('/new')).text)[1];
+    return { req, post: (p, body = {}) => req(p, { _csrf: csrf, ...body }) };
   };
-  const csrf = /name="_csrf" value="([^"]+)"/.exec((await req('/new')).text)[1];
-  const post = (p) => req(p, { _csrf: csrf });
-  const state = () => db.prepare('SELECT pushed, logged FROM records WHERE id=?').get(id);
-  const detail = async () => (await req(`/records/${id}`)).text;
+  const me = await as('me'), lead = await as('lead');
+  const row = () => db.prepare('SELECT pushed, logged, submitted, rejected FROM records WHERE id=?').get(id);
+  const state = row;
+  const detail = async (who = me) => (await who.req(`/records/${id}`)).text;
+  const act = (who, name, body) => who.post(`/records/${id}/${name}`, body);
+  const approve = () => act(lead, 'push', { submitted: row().submitted || '' });
 
-  // 明確被拒絕：可以重送
+  // 同仁不能直接送出，只能送審
+  assert.strictEqual((await act(me, 'push')).status, 403);
+  assert.strictEqual((await me.req('/review')).status, 403);
+  assert.ok((await detail()).includes('>送審</button>'));
+  assert.strictEqual((await act(lead, 'push', { submitted: '' })).status, 404); // 尚未送審的別人草稿
+  await act(me, 'submit');
+  assert.ok(row().submitted);
+  assert.strictEqual((await me.req(`/records/${id}/edit`)).status, 404);
+  for (const name of ['delete', 'logged', 'submit']) assert.strictEqual((await act(me, name)).status, 404, name);
+  const review = (await lead.req('/review')).text;
+  assert.ok(review.includes('M2612-0001') && review.includes('待審核（1）'));
+  assert.ok((await detail(lead)).includes('核准並送到筋斗雲'));
+  assert.strictEqual((await lead.req(`/records/${id}/edit`)).status, 404); // 主管不能改內容
+
+  // 撤回再送審後，舊的審核畫面不能核准
+  const stale = row().submitted;
+  await act(me, 'withdraw');
+  await new Promise((ok) => setTimeout(ok, 5));
+  await act(me, 'submit');
+  assert.match((await act(lead, 'push', { submitted: stale })).to, /已經變動/);
+  assert.strictEqual(calls.length, 0);
+
+  // 退回需填原因
+  assert.match((await act(lead, 'reject', { submitted: row().submitted, reason: ' ' })).to, /退回原因/);
+  await act(lead, 'reject', { submitted: row().submitted, reason: '時間有誤' });
+  assert.strictEqual(row().submitted, null);
+  assert.ok((await detail()).includes('時間有誤'));
+  await act(me, 'submit');
+  assert.strictEqual(row().rejected, null);
+
+  // 明確被拒絕：仍在待審核，可再核准
   outcome = () => { throw Object.assign(new Error('import_Job: 任務編號重複'), { rejected: true }); };
-  assert.match(decodeURIComponent((await post(`/records/${id}/push`)).to), /沒有接受/);
-  assert.strictEqual(state().pushed, null);
+  assert.match((await approve()).to, /沒有接受/);
+  assert.strictEqual(row().pushed, null);
+  assert.ok(row().submitted);
   // 結果不明：不可直接重送
   outcome = () => { throw new Error('timeout'); };
-  await post(`/records/${id}/push`);
-  assert.strictEqual(state().pushed, 'unknown');
-  assert.match(await detail(), /送出結果不明/);
+  await approve();
+  assert.strictEqual(row().pushed, 'unknown');
+  assert.match(await detail(lead), /送出結果不明/);
   const before = calls.length;
-  assert.match(decodeURIComponent((await post(`/records/${id}/push`)).to), /已經送出過/);
+  assert.strictEqual((await approve()).status, 404);
   assert.strictEqual(calls.length, before);
-  await post(`/records/${id}/push-reset`);
+  assert.strictEqual((await act(me, 'push-reset')).status, 403);
+  await act(lead, 'push-reset');
   // 成功：連按兩次只送一次
   outcome = () => ({ status: '0' });
-  await Promise.all([post(`/records/${id}/push`), post(`/records/${id}/push`)]);
+  await Promise.all([approve(), approve()]);
   assert.strictEqual(calls.length, before + 1);
   assert.strictEqual(calls.at(-1).name, 'import_Job');
   assert.ok(state().pushed.startsWith('20'));
-  assert.ok(!(await detail()).includes('>送到筋斗雲</button>'));
-  assert.strictEqual((await req(`/records/${id}/edit`)).status, 404);
+  assert.strictEqual(state().submitted, null);
+  assert.ok(!(await detail(lead)).includes('送到筋斗雲</button>'));
+  assert.strictEqual((await me.req(`/records/${id}/edit`)).status, 404);
+
+  // 重複提醒：同客戶同一天
+  const other = add({ ...data, job_no: 'M2612-0002' });
+  assert.deepStrictEqual(push.similar({ id: other, data }).map((x) => x.id), ['M2612-0001']);
+  // 主管自己的草稿可直接送出
+  db.prepare("UPDATE records SET owners=',lead,' WHERE id=?").run(other);
+  assert.match((await lead.req(`/records/${other}`)).text, /可能重複[\s\S]*送到筋斗雲<\/button>/);
+  await lead.post(`/records/${other}/push`, { submitted: '' });
+  assert.ok(db.prepare('SELECT pushed FROM records WHERE id=?').get(other).pushed);
 
   // 同步回來才標記已登錄；備註說明進備註欄
   store.saveJobs([{ job_id: 'M2612-0001', job_assign_to: [{ user_id: 'me' }], forms_data: [] }]);

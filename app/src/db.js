@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'logged')) db.exec('ALTER TABLE records ADD COLUMN logged TEXT');
 // pushed：草稿送到筋斗雲的時間；'unknown' 代表送出結果不明
 if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'pushed')) db.exec('ALTER TABLE records ADD COLUMN pushed TEXT');
+// submitted：送審時間（ISO），審核時比對，內容變動就要重看；rejected：最近一次退回的人與原因
+for (const name of ['submitted', 'rejected']) {
+  if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === name)) db.exec(`ALTER TABLE records ADD COLUMN ${name} TEXT`);
+}
 
 const get = (key) => db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
 const set = (key, value) => db.prepare(

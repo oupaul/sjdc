@@ -51,10 +51,28 @@ async function push(record) {
     console.error('push unknown result:', e.cause?.code || e.message);
     throw fail('沒有收到筋斗雲的回應，不確定是否成功。請先到筋斗雲查這個編號，不要重複送出');
   }
-  db.prepare('UPDATE records SET pushed=? WHERE id=?').run(now(), record.id);
+  db.prepare('UPDATE records SET pushed=?, submitted=NULL, rejected=NULL WHERE id=?').run(now(), record.id);
 }
 
 // 只在使用者確認筋斗雲沒有這筆任務後，解除「待確認」
 const reset = (id) => db.prepare("UPDATE records SET pushed=NULL WHERE id=? AND pushed='unknown'").run(id);
 
-module.exports = { buildJob, push, reset };
+// 審核時的重複提醒：同客戶、同一天已同步或已送出的任務（只看得到本地已有的資料）
+function similar(record) {
+  const name = record.data.cust_name, date = record.data.start_date;
+  const custId = db.prepare('SELECT cust_id FROM customers WHERE name=?').get(name || '')?.cust_id;
+  const found = new Map();
+  for (const row of db.prepare('SELECT job_id, json FROM jobs WHERE start=?').all(date || '')) {
+    const j = JSON.parse(row.json);
+    if (j.cust_name !== name && !(custId && j.cust_id === custId)) continue;
+    found.set(row.job_id, { id: row.job_id, who: (j.job_assign_to || []).map((a) => a.user_name).join('、'), text: j.job_content || '' });
+  }
+  const rows = db.prepare("SELECT job_id, data FROM records WHERE cust_name=? AND id<>? AND (source='cloud' OR pushed IS NOT NULL)").all(name || '', record.id);
+  for (const row of rows) {
+    const d = JSON.parse(row.data);
+    if ((d.start_date || d.call_date) === date && !found.has(row.job_id)) found.set(row.job_id, { id: row.job_id, who: d.engineer || '', text: d.need || d.work || '' });
+  }
+  return [...found.values()];
+}
+
+module.exports = { buildJob, push, reset, similar };

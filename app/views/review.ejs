@@ -1,0 +1,20 @@
+<%- include('head') %>
+<h1>待審核</h1>
+<p class="hint">核准後才會送到筋斗雲並扣額度。點叫修編號查看內容。</p>
+<div class="card scroll">
+<table>
+  <tr><th>叫修編號</th><th>工程人員</th><th>客戶</th><th>開始時間</th><th>需求說明</th><th>送審時間</th></tr>
+  <% for (const r of rows) { %>
+  <tr>
+    <td><a href="/records/<%= r.id %>"><%= r.job_id %></a></td>
+    <td><%= r.data.engineer %></td>
+    <td><%= r.cust_name %></td>
+    <td><%= r.data.start_date %> <%= r.data.start_time %></td>
+    <td class="clip"><%= (r.data.need || '').slice(0, 40) %></td>
+    <td><%= new Date(r.submitted).toLocaleString('sv-SE') %></td>
+  </tr>
+  <% } %>
+  <% if (!rows.length) { %><tr><td colspan="6" class="empty">目前沒有待審核的紀錄單</td></tr><% } %>
+</table>
+</div>
+<%- include('foot') %>

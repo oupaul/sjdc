@@ -1,26 +1,45 @@
 <%- include('head') %>
 <% const d = r.data; const row = (label, value) => ({ label, value }); %>
-<h1>維護記錄單 <span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : '草稿' %></span></h1>
+<h1>維護記錄單 <span class="badge <%= r.source %>"><%= statusOf(r) %></span></h1>
 <% if (error) { %><p class="notice" role="alert"><%= error %></p><% } %>
+<% if (r.submitted) { %><p class="notice">待主管審核，送審時間 <%= new Date(r.submitted).toLocaleString('sv-SE') %>。</p><% } %>
+<% if (r.rejected) { %><p class="notice">已退回　<%= r.rejected %></p><% } %>
 <% if (r.pushed === 'unknown') { %><p class="notice">送出結果不明。請到筋斗雲查任務編號 <%= d.job_no %>。</p>
-<% } else if (r.pushed) { %><p class="hint">已於 <%= r.pushed %> 送到筋斗雲（任務編號 <%= d.job_no %>）。請到 App 確認內容後送出紀錄單。</p><% } %>
+<% } else if (r.pushed) { %><p class="hint">已於 <%= r.pushed %> 送到筋斗雲（任務編號 <%= d.job_no %>）。請工程師到 App 確認內容後送出紀錄單。</p><% } %>
 <% if (r.logged) { %><p class="hint">已於 <%= r.logged %> 標記為登錄到筋斗雲。</p><% } %>
 <p class="actions">
-  <% if (editable && !r.pushed) { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
+  <% if (may.edit) { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
   <% if (can.create) { %><a class="btn sub" href="/new?from=<%= r.id %>">複製成新紀錄</a><% } %>
 </p>
-<% if (editable) { %>
+<% if (may.push && similar.length) { %>
+<div class="card">
+  <h2>可能重複：同客戶、同一天已有 <%= similar.length %> 筆任務</h2>
+  <% for (const x of similar) { %><p><%= x.id %>　<%= x.who %>　<span class="hint"><%= x.text.slice(0, 60) %></span></p><% } %>
+</div>
+<% } %>
 <div class="actions">
-  <% if (!r.pushed && !r.logged) { %>
-  <form method="post" action="/records/<%= r.id %>/push" data-confirm="會在筋斗雲新開一筆任務。&#10;如果主管已經派過這個任務，請按「取消」，改用複製貼上，避免重複開單。&#10;&#10;確定送出？">
-    <input type="hidden" name="_csrf" value="<%= csrf %>"><button>送到筋斗雲</button>
+  <% if (may.submit) { %>
+  <form method="post" action="/records/<%= r.id %>/submit">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button>送審</button>
   </form>
   <% } %>
-  <% if (r.pushed === 'unknown') { %>
+  <% if (may.push) { %>
+  <form method="post" action="/records/<%= r.id %>/push" data-confirm="會在筋斗雲新開一筆任務並扣額度。&#10;如果主管已經派過這個任務，請按「取消」，避免重複開單。&#10;&#10;確定送出？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="submitted" value="<%= r.submitted || '' %>">
+    <button><%= r.submitted ? '核准並送到筋斗雲' : '送到筋斗雲' %></button>
+  </form>
+  <% } %>
+  <% if (may.withdraw) { %>
+  <form method="post" action="/records/<%= r.id %>/withdraw">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">撤回送審</button>
+  </form>
+  <% } %>
+  <% if (may.reset) { %>
   <form method="post" action="/records/<%= r.id %>/push-reset" data-confirm="請先確認筋斗雲沒有這筆任務，否則會重複開單。確定重新開放送出？">
     <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">筋斗雲查不到，重新開放送出</button>
   </form>
   <% } %>
+  <% if (may.manage) { %>
   <form method="post" action="/records/<%= r.id %>/logged">
     <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="logged" value="<%= r.logged ? '0' : '1' %>">
     <button class="sub"><%= r.logged ? '取消「已登錄」' : '標記已登錄筋斗雲' %></button>
@@ -28,7 +47,14 @@
   <form method="post" action="/records/<%= r.id %>/delete" data-confirm="<%= r.pushed ? '只會刪除本系統的草稿，筋斗雲上的任務不會刪除。' : '' %>刪除後無法復原，確定刪除這筆草稿？">
     <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">刪除草稿</button>
   </form>
+  <% } %>
 </div>
+<% if (may.reject) { %>
+<form class="card" method="post" action="/records/<%= r.id %>/reject">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="submitted" value="<%= r.submitted %>">
+  <label>退回原因<input name="reason" maxlength="200" required></label>
+  <button class="sub">退回給工程師</button>
+</form>
 <% } %>
 <div class="card">
 <dl>

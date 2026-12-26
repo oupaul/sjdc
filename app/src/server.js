@@ -14,6 +14,7 @@ const { KEYS, compute, replyText } = require('./fields');
 const push = require('./push');
 
 const app = express();
+app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.disable('x-powered-by');
@@ -71,6 +72,7 @@ app.use((req, res, next) => {
   req.user.perm = res.locals.can = perm.forUser(req.user);
   res.locals.path = req.path;
   res.locals.roles = perm.ROLES;
+  res.locals.pending = req.user.perm.review ? db.prepare('SELECT count(*) n FROM records WHERE submitted IS NOT NULL').get().n : 0;
   next();
 });
 const deny = (res) => res.status(403).send('沒有權限');
@@ -84,8 +86,10 @@ app.post('/logout', (req, res) => { auth.logout(req); res.redirect('/login'); })
 // 範圍為「自己」時，只能看到指派給自己或自己建立的紀錄
 function findRecord(req) {
   const r = db.prepare('SELECT * FROM records WHERE id=?').get(Number(req.params.id) || 0);
-  if (!r || req.user.perm.records === 'none') return null;
-  if (req.user.perm.records !== 'all' && !isOwner(req, r)) return null;
+  if (!r) return null;
+  // 審核人員要看得到送審中與已送出的草稿，不受查詢範圍限制
+  const reviewing = req.user.perm.review && r.source === 'draft' && (r.submitted || r.pushed);
+  if (!reviewing && (req.user.perm.records === 'none' || (req.user.perm.records !== 'all' && !isOwner(req, r)))) return null;
   return { ...r, data: JSON.parse(r.data) };
 }
 
@@ -120,41 +124,75 @@ app.get('/', (req, res) => {
   res.render('list', { rows, total, page, q, from, to, src, SOURCES });
 });
 
-app.get('/records/:id', need('records'), (req, res) => {
+// 草稿在目前狀態下，這個人可以做哪些事
+function actions(req, r) {
+  const draft = r.source === 'draft', own = draft && canEdit(req, r), review = draft && Boolean(req.user.perm.review);
+  const open = !r.pushed && !r.submitted;
+  return {
+    edit: own && open,
+    manage: own && !r.submitted, // 標記已登錄、刪除
+    submit: own && open && !r.logged && !review,
+    withdraw: own && !r.pushed && Boolean(r.submitted),
+    // 審核人員：核准別人送審的，或直接送出自己的
+    push: review && !r.pushed && !r.logged && (Boolean(r.submitted) || isOwner(req, r)),
+    reject: review && !r.pushed && Boolean(r.submitted),
+    reset: review && r.pushed === 'unknown',
+  };
+}
+
+app.get('/records/:id', (req, res) => {
+  if (req.user.perm.records === 'none' && !req.user.perm.review) return deny(res);
   const r = findRecord(req);
   if (!r) return res.status(404).send('查無紀錄');
-  res.render('detail', { r, error: str(req.query.error), editable: canEdit(req, r), client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+  const may = actions(req, r);
+  res.render('detail', { r, may, error: str(req.query.error), similar: may.push ? push.similar(r) : null,
+    client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
 });
 
-// 草稿的管理：和編輯同一組權限（建立者與管理員），筋斗雲紀錄不可動
-app.post('/records/:id/logged', need('create'), (req, res) => {
-  const r = findRecord(req);
-  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
-  db.prepare('UPDATE records SET logged=? WHERE id=?').run(req.body.logged === '1' ? new Date().toLocaleString('sv-SE') : null, r.id);
-  res.redirect(`/records/${r.id}`);
+app.get('/review', need('review'), (req, res) => {
+  const rows = db.prepare('SELECT * FROM records WHERE submitted IS NOT NULL ORDER BY submitted').all()
+    .map((r) => ({ ...r, data: JSON.parse(r.data) }));
+  res.render('review', { rows });
 });
-app.post('/records/:id/push', need('create'), async (req, res) => {
-  const r = findRecord(req);
-  if (!r || !canEdit(req, r) || r.logged) return res.status(404).send('查無可送出的草稿');
-  try {
-    await push.push(r);
-    res.redirect(`/records/${r.id}`);
-  } catch (e) {
-    if (!e.expose) console.error('push failed:', e.message);
-    res.redirect(`/records/${r.id}?${new URLSearchParams({ error: e.expose ? e.message : '送出失敗，請聯絡管理員' })}`);
-  }
+
+// 草稿的各項動作：先確認目前狀態允許，再執行
+function action(name, permission, run) {
+  app.post(`/records/:id/${name}`, need(permission), async (req, res) => {
+    const r = findRecord(req);
+    if (!r || !actions(req, r)[{ logged: 'manage', delete: 'manage', 'push-reset': 'reset' }[name] || name]) {
+      return res.status(404).send('目前狀態無法執行這個動作');
+    }
+    try {
+      // 送審後內容若有變動（撤回再送審），審核畫面需重新整理
+      if ((name === 'push' || name === 'reject') && str(req.body.submitted) !== (r.submitted || '')) {
+        throw Object.assign(new Error('這筆草稿已經變動，請重新確認內容'), { expose: true });
+      }
+      res.redirect(await run(req, r) || `/records/${r.id}`);
+    } catch (e) {
+      if (!e.expose) console.error(`${name} failed:`, e.message);
+      res.redirect(`/records/${r.id}?${new URLSearchParams({ error: e.expose ? e.message : '操作失敗，請聯絡管理員' })}`);
+    }
+  });
+}
+const update = (sql, ...args) => db.prepare(`UPDATE records SET ${sql} WHERE id=?`).run(...args);
+
+action('submit', 'create', (req, r) => {
+  push.buildJob(r); // 缺欄位在送審時就告知，不要等主管核准才失敗
+  update('submitted=?, rejected=NULL', new Date().toISOString(), r.id);
 });
-app.post('/records/:id/push-reset', need('create'), (req, res) => {
-  const r = findRecord(req);
-  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
-  push.reset(r.id);
-  res.redirect(`/records/${r.id}`);
+action('withdraw', 'create', (req, r) => { update('submitted=NULL', r.id); });
+action('push', 'review', (req, r) => push.push(r));
+action('reject', 'review', (req, r) => {
+  const reason = str(req.body.reason).trim().slice(0, 200);
+  if (!reason) throw Object.assign(new Error('請填寫退回原因'), { expose: true });
+  update('submitted=NULL, rejected=?', `${req.user.name}（${new Date().toLocaleString('sv-SE')}）：${reason}`, r.id);
+  return '/review';
 });
-app.post('/records/:id/delete', need('create'), (req, res) => {
-  const r = findRecord(req);
-  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
+action('push-reset', 'review', (req, r) => { push.reset(r.id); });
+action('logged', 'create', (req, r) => { update('logged=?', req.body.logged === '1' ? new Date().toLocaleString('sv-SE') : null, r.id); });
+action('delete', 'create', (req, r) => {
   db.prepare('DELETE FROM records WHERE id=?').run(r.id);
-  res.redirect('/?src=draft');
+  return '/?src=draft';
 });
 
 function formView(req, res, record, error = '') {
@@ -173,7 +211,7 @@ app.get('/new', need('create'), (req, res) => {
 
 app.get('/records/:id/edit', need('create'), (req, res) => {
   const r = findRecord(req);
-  if (!r || !canEdit(req, r) || r.pushed) return res.status(404).send('只能編輯本系統建立、尚未送到筋斗雲的草稿');
+  if (!r || !actions(req, r).edit) return res.status(404).send('只能編輯本系統建立、尚未送審或送出的草稿');
   formView(req, res, r);
 });
 
@@ -189,7 +227,7 @@ app.post('/save', need('create'), (req, res) => {
 
   const id = Number(b.id) || 0;
   const found = id ? db.prepare('SELECT * FROM records WHERE id=?').get(id) : null;
-  const old = found && canEdit(req, found) && !found.pushed ? { ...found, data: JSON.parse(found.data) } : null;
+  const old = found && actions(req, found).edit ? { ...found, data: JSON.parse(found.data) } : null;
   if (id && !old) return res.status(404).send('查無草稿');
   if (!data.cust_name) return formView(req, res, { id: b.id || '', data }, '請填寫客戶名稱');
   if (data.start_time && data.end_time && data.start_date && !data.hours) {

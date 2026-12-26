@@ -6,7 +6,7 @@
 <% if (user) { %>
 <% const open = (v) => v && v !== 'none';
   const menu = [
-    ['紀錄', [['/', '紀錄查詢', open(can.records)], ['/new', '新增紀錄單', can.create]]],
+    ['紀錄', [['/', '紀錄查詢', open(can.records)], ['/new', '新增紀錄單', can.create], ['/review', pending ? `待審核（${pending}）` : '待審核', can.review]]],
     ['出勤', [['/attendance', '考勤', open(can.attendance)], ['/parttime', '兼職工時', open(can.parttime)]]],
     ['管理', [['/tasks', '績效匯出', can.tasks], ['/sync', '同步資料', can.syncData], ['/admin', '系統設定', can.role === 'admin']]],
   ];
