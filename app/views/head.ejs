@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>維護記錄系統</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head><body>
+<% if (user) { %>
+<header>
+  <strong>維護記錄系統</strong>
+  <nav><a href="/">紀錄查詢</a><a href="/new">新增紀錄單</a><a href="/attendance">考勤</a><a href="/parttime">兼職工時</a><% if (user.role === 'admin') { %><a href="/tasks">績效匯出</a><a href="/admin">管理</a><% } %></nav>
+  <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><span><%= user.name %></span> <button class="sub">登出</button></form>
+</header>
+<% } %>
+<main>

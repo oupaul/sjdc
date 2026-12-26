@@ -1,0 +1,56 @@
+<%- include('head') %>
+<h1>管理</h1>
+<% if (message) { %><p class="card notice" role="status"><%= message %></p><% } %>
+<div class="card">
+  <h2>同步維護紀錄</h2>
+  <p class="hint">依任務日期取回。每取回一筆任務扣一筆任務匯出額度，重抓會再扣。</p>
+  <form method="post" action="/admin/sync/jobs" class="filters" data-confirm="會扣任務匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>起日<input type="date" name="from" required></label><label>迄日<input type="date" name="to" required></label>
+    <button>同步紀錄</button>
+  </form>
+</div>
+<div class="card">
+  <h2>客戶資料</h2>
+  <p class="hint">本機 <%= customers %> 筆。<%= synced ? `上次同步 ${synced}，只取異動。` : '首次同步會取回全部（約 165 筆客戶匯出額度）。' %></p>
+  <form method="post" action="/admin/sync/customers" data-confirm="會扣客戶匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button>同步客戶</button>
+  </form>
+</div>
+<div class="card actions">
+  <form method="post" action="/admin/sync/users"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">同步員工</button></form>
+  <form method="post" action="/admin/sync/options"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">更新下拉選項</button></form>
+</div>
+<div class="card">
+  <h2>績效系統 API 金鑰</h2>
+  <p class="hint">績效系統用這組金鑰讀取任務資料（唯讀）。<%= apiKey ? `已啟用，產生於 ${apiKey.at}。` : '目前未啟用。' %></p>
+  <% if (newKey) { %>
+    <p class="notice">請現在複製到績效系統，離開本頁後無法再查看。</p>
+    <label>金鑰<input type="text" value="<%= newKey %>" readonly autocomplete="off"></label>
+  <% } %>
+  <div class="actions">
+    <form method="post" action="/admin/apikey/generate"<% if (apiKey) { %> data-confirm="舊金鑰會立刻失效，確定重新產生？"<% } %>>
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><button><%= apiKey ? '重新產生' : '產生金鑰' %></button>
+    </form>
+    <% if (apiKey) { %>
+    <form method="post" action="/admin/apikey/disable" data-confirm="停用後績效系統將無法匯入，確定？">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">停用</button>
+    </form>
+    <% } %>
+  </div>
+</div>
+<div class="card scroll">
+  <h2>測試帳號</h2>
+  <table>
+    <tr><th>姓名</th><th>帳號</th><th>Email</th><th>角色</th><th>設定密碼</th></tr>
+    <% for (const u of users) { %>
+    <tr><td><%= u.name %></td><td><%= u.user_id %></td><td><%= u.email || '（缺 Email）' %></td>
+      <td><%= u.role === 'admin' ? '管理員' : '工程師' %><% if (u.has_pass) { %> <span class="badge cloud">可登入</span><% } %></td>
+      <td><form method="post" action="/admin/password" class="inline">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="user_id" value="<%= u.user_id %>">
+        <input type="password" name="password" minlength="10" required aria-label="新密碼" autocomplete="new-password"><button class="sub">設定</button>
+      </form></td></tr>
+    <% } %>
+  </table>
+</div>
+<%- include('foot') %>

@@ -1,0 +1,23 @@
+[Unit]
+Description=SJDC maintenance record system
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sjdc
+WorkingDirectory=/srv/apps/sjdc
+EnvironmentFile=/etc/sjdc/sjdc.env
+Environment=NODE_ENV=production TZ=Asia/Taipei PORT=3080 HOST=0.0.0.0 DATA_DIR=/var/lib/sjdc
+ExecStart=/usr/bin/node src/server.js
+StateDirectory=sjdc
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

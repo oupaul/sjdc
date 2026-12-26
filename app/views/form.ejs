@@ -1,0 +1,50 @@
+<%- include('head') %>
+<% const d = record.data; %>
+<h1><%= record.id ? '編輯' : '新增' %>維護記錄單</h1>
+<% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
+<form method="post" action="/save" class="card sheet">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="id" value="<%= record.id %>">
+  <div class="grid">
+    <label>叫修編號<input name="job_no" value="<%= d.job_no %>" placeholder="留空自動編號"></label>
+    <label>叫修日期<input type="date" name="call_date" value="<%= d.call_date %>"></label>
+    <label>工程人員<input name="engineer" value="<%= d.engineer %>"></label>
+    <label class="wide">客戶名稱<input name="cust_name" id="cust_name" list="custlist" value="<%= d.cust_name %>" required autocomplete="off"></label>
+    <label>客戶類別<input name="cust_class" value="<%= d.cust_class %>"></label>
+    <label>聯絡人<input name="contact" list="contactlist" value="<%= d.contact %>" autocomplete="off"></label>
+    <label>聯絡電話<input name="phone" value="<%= d.phone %>"></label>
+    <label class="full">地址<input name="address" value="<%= d.address %>"></label>
+    <% for (const [key, title] of [['category', '工作類別'], ['work', '工作內容']]) { const list = options[key] || []; %>
+    <label><%= title %><select name="<%= key %>"><option value="">請選擇</option>
+      <% if (d[key] && !list.includes(d[key])) { %><option selected><%= d[key] %></option><% } %>
+      <% for (const o of list) { %><option <%= o === d[key] ? 'selected' : '' %>><%= o %></option><% } %>
+    </select></label>
+    <% } %>
+    <label class="full">需求說明<textarea name="need" rows="4"><%= d.need %></textarea></label>
+    <label>開始日期<input type="date" name="start_date" value="<%= d.start_date %>"></label>
+    <label>完成日期<input type="date" name="end_date" value="<%= d.end_date %>"></label>
+    <label>日期計算<input name="days" value="<%= d.days %>" readonly></label>
+    <label>開始時間<input type="time" name="start_time" value="<%= d.start_time %>"></label>
+    <label>完成時間<input type="time" name="end_time" value="<%= d.end_time %>"></label>
+    <label>總工時<input name="hours" value="<%= d.hours %>" readonly></label>
+    <label class="full">處理說明<textarea name="handling" rows="8"><%= d.handling %></textarea></label>
+    <label class="full">備註說明<textarea name="note" rows="3"><%= d.note %></textarea></label>
+  </div>
+  <h2>零件更換記錄</h2>
+  <div id="parts">
+    <% for (const p of (d.parts?.length ? d.parts : [{}])) { %>
+    <div class="part">
+      <input name="part_name" value="<%= p.name %>" placeholder="零件名稱" aria-label="零件名稱">
+      <input name="part_qty" value="<%= p.qty %>" placeholder="數量" aria-label="數量" inputmode="numeric">
+      <input name="part_note" value="<%= p.note %>" placeholder="備註" aria-label="零件備註">
+    </div>
+    <% } %>
+  </div>
+  <p><button type="button" class="sub" id="addpart">＋ 加一列</button></p>
+  <label>總金額(含稅)<input name="total" value="<%= d.total %>" inputmode="numeric"></label>
+  <p><button>儲存草稿並產生回覆文字</button></p>
+  <p class="hint">目前只存在本系統，不會寫入筋斗雲。簽名與照片仍在筋斗雲 App 處理。</p>
+</form>
+<datalist id="custlist"><% for (const c of customers) { %><option value="<%= c.name %>"></option><% } %></datalist>
+<datalist id="contactlist"></datalist>
+<div id="customers" hidden data-json="<%= JSON.stringify(customers) %>"></div>
+<%- include('foot') %>

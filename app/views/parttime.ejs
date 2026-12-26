@@ -1,0 +1,85 @@
+<%- include('head') %>
+<h1>兼職工時</h1>
+<% if (message) { %><p class="card notice" role="status"><%= message %></p><% } %>
+<form class="card filters" action="/parttime">
+  <button hidden>查詢</button>
+  <label>月份<input type="month" name="month" value="<%= month %>" required></label>
+  <% for (const p of months) { %>
+  <button class="sub" name="pick" value="<%= p.n %>" <% if (p.month === month) { %>aria-current="true"<% } %>><%= p.label %> <%= p.month %></button>
+  <% } %>
+  <% if (user.role === 'admin' && users.length) { %>
+  <fieldset class="people">
+    <legend>兼職人員（不勾＝全部）</legend>
+    <% for (const u of users) { %><label><input type="checkbox" name="emp" value="<%= u.user_id %>" <%= emps.includes(u.user_id) ? 'checked' : '' %>><%= u.name %></label><% } %>
+    <button type="button" class="sub" data-check="1">全選</button>
+    <button type="button" class="sub" data-check="">清除</button>
+  </fieldset>
+  <% } %>
+  <button>查詢</button>
+  <button class="sub" formaction="/parttime.csv" name="type" value="summary">匯出彙總 CSV</button>
+  <button class="sub" formaction="/parttime.csv" name="type" value="detail">匯出明細 CSV</button>
+</form>
+
+<div class="card scroll">
+<table>
+  <tr><th>姓名</th><th>出勤天</th><th>總時數</th><th>小時（小數）</th><th>待確認</th><th>同步時間</th></tr>
+  <% for (const r of reports) { const t = r.total; %>
+  <tr>
+    <td><%= r.name %></td>
+    <% if (r.synced) { %>
+    <td><%= t.days %></td><td><%= hhmm(t.minutes) %></td><td><%= hours(t.minutes) %></td>
+    <td class="<%= t.check ? 'error' : '' %>"><%= t.check %> 筆</td>
+    <td><%= r.synced %><% if (r.gap) { %> <span class="error">（<%= r.gap %> 起未同步）</span><% } %></td>
+    <% } else { %><td colspan="5" class="hint">這個月尚未同步</td><% } %>
+  </tr>
+  <% } %>
+  <% if (!reports.length) { %><tr><td colspan="6" class="empty">沒有兼職人員</td></tr><% } %>
+</table>
+<p class="hint">時數為簽到到簽退的實際分鐘數，不扣休息。缺簽到或缺簽退的紀錄不計時數，請確認後自行補算。</p>
+</div>
+
+<% for (const r of reports) { if (!r.synced) continue; %>
+<div class="card scroll">
+  <h2><%= r.name %> 打卡明細</h2>
+  <table>
+    <tr><th>日期</th><th>簽到</th><th>簽退</th><th>時數</th><th>班別</th><th>備註</th></tr>
+    <% for (const x of r.list) { %>
+    <tr>
+      <td><%= x.date %>（<%= '日一二三四五六'[new Date(x.date + 'T00:00:00Z').getUTCDay()] %>）</td>
+      <td><%= x.in.slice(11, 16) %></td>
+      <td><%= x.out.slice(11, 16) %><% if (x.out && x.out.slice(0, 10) !== x.date) { %>（隔天）<% } %></td>
+      <td><%= x.minutes ? hhmm(x.minutes) : '' %></td><td><%= x.shift %></td><td class="error"><%= x.note %></td>
+    </tr>
+    <% } %>
+    <% if (!r.list.length) { %><tr><td colspan="6" class="empty">這個月沒有打卡紀錄</td></tr><% } %>
+  </table>
+</div>
+<% } %>
+
+<% if (user.role === 'admin') { %>
+<% if (reports.length) { %>
+<div class="card">
+  <h2>從筋斗雲同步 <%= month %> 打卡</h2>
+  <p class="hint">只同步打卡，每人扣 1 筆考勤匯出額度。重新同步會再扣。</p>
+  <p>對象：<%= reports.map((r) => r.name).join('、') %></p>
+  <form method="post" action="/admin/parttime/sync" data-confirm="會扣考勤匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="month" value="<%= month %>">
+    <% for (const e of emps) { %><input type="hidden" name="emp" value="<%= e %>"><% } %>
+    <button>同步 <%= reports.length %> 人</button>
+  </form>
+</div>
+<% } %>
+<div class="card">
+  <h2>兼職名單</h2>
+  <p class="hint">班別名稱含「兼職」者同步後會自動列入。新進人員還沒同步過，可在這裡指定。</p>
+  <form method="post" action="/admin/parttime/members">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="month" value="<%= month %>">
+    <fieldset class="people">
+      <legend>手動指定</legend>
+      <% for (const u of everyone) { %><label><input type="checkbox" name="member" value="<%= u.user_id %>" <%= manual.includes(u.user_id) ? 'checked' : '' %>><%= u.name %></label><% } %>
+    </fieldset>
+    <p><button class="sub">儲存名單</button></p>
+  </form>
+</div>
+<% } %>
+<%- include('foot') %>

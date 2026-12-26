@@ -1,0 +1,31 @@
+<%- include('head') %>
+<% const d = r.data; const row = (label, value) => ({ label, value }); %>
+<h1>維護記錄單 <span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : '草稿' %></span></h1>
+<p class="actions">
+  <% if (r.source === 'draft') { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
+  <a class="btn sub" href="/new?from=<%= r.id %>">複製成新紀錄</a>
+</p>
+<div class="card">
+<dl>
+<% for (const f of [row('叫修編號', d.job_no), row('叫修日期', d.call_date), row('工程人員', d.engineer),
+  row('客戶名稱', d.cust_name), row('客戶類別', d.cust_class), row('聯絡人', d.contact), row('聯絡電話', d.phone),
+  row('地址', d.address), row('工作類別', d.category), row('工作內容', d.work), row('需求說明', d.need),
+  row('開始', [d.start_date, d.start_time].join(' ')), row('完成', [d.end_date, d.end_time].join(' ')),
+  row('總工時', d.hours), row('處理說明', d.handling), row('備註說明', d.note),
+  row('零件更換', (d.parts || []).map((p) => `${p.name} x ${p.qty || 1} ${p.note}`).join('\n')),
+  row('總金額(含稅)', d.total), ...(d.extra || []).map((e) => row(e.name, e.values.join('、')))]) { %>
+  <dt><%= f.label %></dt><dd><%= f.value %></dd>
+<% } %>
+</dl>
+</div>
+<h2>回覆文字</h2>
+<div class="replies">
+<% for (const t of [{ id: 'client', title: '客戶版（不含備註、金額）', text: client }, { id: 'internal', title: '內部版（完整）', text: internal }]) { %>
+  <div class="card">
+    <label for="<%= t.id %>"><%= t.title %></label>
+    <textarea id="<%= t.id %>" rows="14"><%= t.text %></textarea>
+    <button type="button" data-copy="<%= t.id %>">複製</button>
+  </div>
+<% } %>
+</div>
+<%- include('foot') %>

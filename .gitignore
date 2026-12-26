@@ -1,0 +1,56 @@
+# === 機敏資料（絕對不可上傳）===
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+secrets/
+*.secret
+*.secrets
+
+# === 資料庫與資料檔（可能含個人／客戶／財務資料）===
+*.sqlite
+*.sqlite3
+*.db
+*.sql
+*.dump
+*.bak
+*.backup
+data/
+backups/
+uploads/
+
+# === 日誌 ===
+*.log
+logs/
+
+# === 依賴與建置產物 ===
+node_modules/
+dist/
+build/
+.next/
+.astro/
+coverage/
+
+# === Claude Code 個人設定 ===
+.claude/settings.local.json
+
+# === 系統與編輯器 ===
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# === 本專案：原廠文件與含客戶資料的樣本 ===
+*.pdf
+*.xls
+*.xlsx
+api_spec.txt

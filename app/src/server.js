@@ -1,0 +1,357 @@
+const path = require('node:path');
+const express = require('express');
+const { db, get, set } = require('./db');
+const auth = require('./auth');
+const store = require('./store');
+const attendance = require('./attendance');
+const parttime = require('./parttime');
+const tasks = require('./tasks');
+const apikey = require('./apikey');
+const { toXlsx } = require('./xlsx');
+const { KEYS, compute, replyText } = require('./fields');
+
+const app = express();
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, '..', 'views'));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'",
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store',
+  });
+  res.locals.user = null;
+  next();
+});
+app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.urlencoded({ extended: true, limit: '200kb' }));
+
+const str = (v) => (typeof v === 'string' ? v : '');
+const secure = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
+
+app.get('/login', (req, res) => res.render('login', { error: '' }));
+app.post('/login', (req, res) => {
+  const token = auth.login(str(req.body.user_id).trim(), str(req.body.password));
+  if (!token) return res.status(401).render('login', { error: '帳號或密碼錯誤（連錯 5 次需等 15 分鐘）' });
+  res.set('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${secure}`);
+  res.redirect('/');
+});
+
+// 系統對系統的 API 用 token 驗證，需放在登入檢查之前
+app.use('/api/v1', require('./api'));
+
+app.use(auth.session);
+app.post('/logout', (req, res) => { auth.logout(req); res.redirect('/login'); });
+
+// 工程師只能看到指派給自己或自己建立的紀錄
+function findRecord(req) {
+  const r = db.prepare('SELECT * FROM records WHERE id=?').get(Number(req.params.id) || 0);
+  if (!r || (req.user.role !== 'admin' && !r.owners.includes(`,${req.user.user_id},`))) return null;
+  return { ...r, data: JSON.parse(r.data) };
+}
+
+app.get('/', (req, res) => {
+  const q = str(req.query.q).trim(), from = str(req.query.from), to = str(req.query.to);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const where = ['1=1'], args = [];
+  if (req.user.role !== 'admin') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
+  if (q) { where.push('(instr(cust_name,?)>0 OR instr(job_id,?)>0 OR instr(data,?)>0)'); args.push(q, q, q); }
+  if (from) { where.push('call_date>=?'); args.push(from); }
+  if (to) { where.push('call_date<=?'); args.push(to); }
+  const w = where.join(' AND ');
+  const total = db.prepare(`SELECT count(*) n FROM records WHERE ${w}`).get(...args).n;
+  const rows = db.prepare(`SELECT * FROM records WHERE ${w} ORDER BY call_date DESC, id DESC LIMIT 50 OFFSET ?`)
+    .all(...args, (page - 1) * 50).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+  res.render('list', { rows, total, page, q, from, to });
+});
+
+app.get('/records/:id', (req, res) => {
+  const r = findRecord(req);
+  if (!r) return res.status(404).send('查無紀錄');
+  res.render('detail', { r, client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+});
+
+function formView(req, res, record, error = '') {
+  const customers = db.prepare('SELECT * FROM customers WHERE enabled=1 ORDER BY name').all()
+    .map((c) => ({ id: c.cust_id, name: c.name, ...JSON.parse(c.json) }));
+  res.render('form', { record, customers, options: JSON.parse(get('options') || '{}'), error });
+}
+
+app.get('/new', (req, res) => {
+  const copy = req.query.from ? findRecord({ user: req.user, params: { id: req.query.from } }) : null;
+  const today = new Date().toLocaleDateString('sv-SE');
+  const data = copy ? { ...copy.data, job_no: '', extra: undefined } : { call_date: today, start_date: today, end_date: today };
+  data.engineer = req.user.name;
+  formView(req, res, { id: '', data });
+});
+
+app.get('/records/:id/edit', (req, res) => {
+  const r = findRecord(req);
+  if (!r || r.source !== 'draft') return res.status(404).send('只能編輯本系統建立的草稿');
+  formView(req, res, r);
+});
+
+app.post('/save', (req, res) => {
+  const b = req.body;
+  const data = Object.fromEntries(KEYS.map((k) => [k, str(b[k]).replace(/\r\n/g, '\n').trim()]));
+  const list = (v) => (Array.isArray(v) ? v : [v]).map(str);
+  const [names, qtys, notes] = [list(b.part_name), list(b.part_qty), list(b.part_note)];
+  data.parts = names.map((name, i) => ({ name, qty: qtys[i] || '', note: notes[i] || '' }))
+    .filter((p) => p.name || p.qty || p.note);
+  Object.assign(data, compute(data));
+  data.calc_hours = data.hours;
+
+  const id = Number(b.id) || 0;
+  const old = id ? findRecord({ user: req.user, params: { id } }) : null;
+  if (id && old?.source !== 'draft') return res.status(404).send('查無草稿');
+  if (!data.cust_name) return formView(req, res, { id: b.id || '', data }, '請填寫客戶名稱');
+  if (data.start_time && data.end_time && data.start_date && !data.hours) {
+    return formView(req, res, { id: b.id || '', data }, '完成時間早於開始時間');
+  }
+  // M 開頭的號碼只能由系統給，避免手填和自動編號重複
+  if (store.AUTO_NO.test(data.job_no) && data.job_no !== old?.data.job_no) {
+    return formView(req, res, { id: b.id || '', data }, 'M 開頭的編號由系統自動產生，請留空');
+  }
+  if (!data.job_no) data.job_no = store.nextJobNo();
+  const stamp = new Date().toLocaleString('sv-SE');
+  if (old) {
+    db.prepare('UPDATE records SET job_id=?, cust_name=?, call_date=?, data=?, updated=? WHERE id=?')
+      .run(data.job_no, data.cust_name, data.call_date, JSON.stringify(data), stamp, id);
+    return res.redirect(`/records/${id}`);
+  }
+  const info = db.prepare(`INSERT INTO records(source,job_id,owners,cust_name,call_date,data,updated)
+    VALUES('draft',?,?,?,?,?,?)`)
+    .run(data.job_no, `,${req.user.user_id},`, data.cust_name, data.call_date, JSON.stringify(data), stamp);
+  res.redirect(`/records/${info.lastInsertRowid}`);
+});
+
+// 考勤：工程師只能看自己，管理員可看全部
+const today = () => new Date().toLocaleDateString('sv-SE');
+const isDate = (v) => /^20\d\d-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+// 沒給或不合理的區間一律回本期
+function dateRange(query) {
+  const from = str(query.from), to = str(query.to);
+  const ok = isDate(from) && isDate(to) && from <= to && (Date.parse(to) - Date.parse(from)) / 86400000 <= 92;
+  if (ok) return { from, to, warn: '' };
+  const [f, t] = attendance.period(today());
+  return { from: f, to: t, warn: from || to ? '日期區間需正確且在 93 天內，已改回本期' : '' };
+}
+const activeUsers = () => db.prepare('SELECT user_id, name FROM users WHERE enabled=1 ORDER BY name').all();
+
+function attendanceData(user, query) {
+  // 本期／上一期按鈕直接帶 period，覆蓋起迄日
+  const n = { 0: 0, '-1': -1 }[query.period];
+  const [pFrom, pTo] = n === undefined ? [] : attendance.period(today(), n);
+  const { from, to, warn } = dateRange(n === undefined ? query : { from: pFrom, to: pTo });
+  const part = parttime.partTimeIds();
+  const users = activeUsers().filter((u) => !part.has(u.user_id));
+  // emps 空陣列代表全部；工程師固定只有自己
+  const picked = [].concat(query.emp || []);
+  const emps = user.role === 'admin' ? users.map((u) => u.user_id).filter((id) => picked.includes(id)) : [user.user_id];
+  const reports = users.filter((u) => !emps.length || emps.includes(u.user_id))
+    .map((u) => ({ id: u.user_id, name: u.name, ...attendance.report(u.user_id, from, to) }));
+  return { from, to, warn, users, emps, reports, details: emps.length ? reports : [] };
+}
+
+const attendanceView = (req, res, query, message = '') => {
+  const data = attendanceData(req.user, query);
+  res.render('attendance', {
+    ...data, message: message || data.warn, holidays: get('holidays') || '', workdays: get('workdays') || '',
+    periods: [['本期', 0], ['上一期', -1]].map(([label, n]) => {
+      const [from, to] = attendance.period(today(), n);
+      return { label, n, from, to };
+    }),
+  });
+};
+const isPartTimeUser = (user) => user.role !== 'admin' && parttime.partTimeIds().has(user.user_id);
+app.get('/attendance', (req, res) => (isPartTimeUser(req.user) ? res.redirect('/parttime') : attendanceView(req, res, req.query)));
+
+function parttimeData(user, query) {
+  const n = { 0: 0, '-1': -1 }[query.pick];
+  const asked = str(query.month);
+  const month = n !== undefined ? parttime.month(today(), n)
+    : /^20\d\d-(0[1-9]|1[0-2])$/.test(asked) ? asked : parttime.month(today(), -1);
+  const from = `${month}-01`;
+  const [y, m] = month.split('-').map(Number);
+  const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const everyone = activeUsers();
+  const part = parttime.partTimeIds();
+  const users = everyone.filter((u) => part.has(u.user_id) && (user.role === 'admin' || u.user_id === user.user_id));
+  const picked = [].concat(query.emp || []);
+  const emps = users.map((u) => u.user_id).filter((id) => picked.includes(id));
+  const reports = users.filter((u) => !emps.length || emps.includes(u.user_id))
+    .map((u) => ({ id: u.user_id, name: u.name, ...parttime.report(u.user_id, from, to) }));
+  return { month, from, to, everyone, users, emps, reports };
+}
+
+const parttimeView = (req, res, query, message = '') => res.render('parttime', {
+  ...parttimeData(req.user, query), message, hours: parttime.hours, hhmm: parttime.hhmm,
+  manual: JSON.parse(get('parttime') || '[]'),
+  months: [['本月', 0], ['上月', -1]].map(([label, n]) => ({ label, n, month: parttime.month(today(), n) })),
+});
+app.get('/parttime', (req, res) => parttimeView(req, res, req.query));
+
+app.get('/parttime.csv', (req, res) => {
+  const { month, reports } = parttimeData(req.user, req.query);
+  const detail = req.query.type === 'detail';
+  const rows = detail ? [['姓名', '日期', '簽到', '簽退', '分鐘', '小時', '班別', '備註']]
+    : [['姓名', '月份', '出勤天', '總分鐘', '總小時', '待確認筆數', '同步狀態']];
+  for (const r of reports) {
+    if (detail) for (const x of r.list) rows.push([r.name, x.date, x.in, x.out, x.minutes, parttime.hours(x.minutes), x.shift, x.note]);
+    else {
+      const t = r.total;
+      const state = !r.synced ? '尚未同步' : r.gap ? `${r.gap} 起未同步` : '已同步';
+      rows.push([r.name, month, t.days, t.minutes, parttime.hours(t.minutes), t.check, state]);
+    }
+  }
+  res.attachment(`parttime-${detail ? 'detail' : 'summary'}-${month}.csv`).send(attendance.toCsv(rows));
+});
+
+app.get('/attendance.csv', (req, res) => {
+  const { from, to, reports } = attendanceData(req.user, req.query);
+  const rows = [['姓名', '日期', '班別', '簽到', '簽退', '遲到分', '早退分', '狀態']];
+  for (const r of reports) {
+    for (const d of r.days) rows.push([r.name, d.date, d.shift, d.in, d.out, d.late, d.early, d.notes.join('、')]);
+  }
+  res.attachment(`attendance-${from}_${to}.csv`).send(attendance.toCsv(rows));
+});
+
+// 管理：同步與測試帳號
+app.use('/admin', auth.adminOnly);
+const adminView = (res, message = '', newKey = '') => res.render('admin', {
+  message, newKey, apiKey: apikey.info(),
+  users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass FROM users WHERE enabled=1 ORDER BY name').all(),
+  customers: db.prepare('SELECT count(*) n FROM customers').get().n,
+  synced: get('cust_synced'),
+});
+app.get('/admin', (req, res) => adminView(res));
+app.post('/admin/apikey/generate', (req, res) => adminView(res, '', apikey.generate()));
+app.post('/admin/apikey/disable', (req, res) => {
+  apikey.disable();
+  adminView(res, '已停用 API 金鑰');
+});
+
+let busy = false;
+
+// 任務／績效匯出：獎金資料，限管理員
+function tasksData(query) {
+  const now = new Date(`${today()}T00:00:00Z`);
+  // 預設上一個自然季
+  const q = Math.floor(now.getUTCMonth() / 3) * 3;
+  const iso = (m, d) => new Date(Date.UTC(now.getUTCFullYear(), m, d)).toISOString().slice(0, 10);
+  const ok = isDate(str(query.from)) && isDate(str(query.to)) && query.from <= query.to;
+  const from = ok ? query.from : iso(q - 3, 1), to = ok ? query.to : iso(q, 0);
+  const cust = str(query.cust).trim();
+  const basis = query.basis === 'call' ? 'call' : 'task';
+  const who = [].concat(query.who || []).map(str).filter(Boolean);
+  const by = query.by === 'form' ? 'form' : 'assign';
+  const result = tasks.build({ from, to, cust, basis, by, who }, db.prepare('SELECT name FROM users').all().map((u) => u.name));
+  return { from, to, cust, basis, by, who, ...result };
+}
+const tasksView = (req, res, query, message = '') => {
+  const data = tasksData(query);
+  const count = new Map();
+  for (const r of data.rows) count.set(r[3], (count.get(r[3]) || 0) + 1);
+  const later = new Date(Date.parse(`${data.to}T00:00:00Z`) + 14 * 86400000).toISOString().slice(0, 10);
+  res.render('tasks', {
+    ...data, message, headers: tasks.HEADERS, people: [...count],
+    customers: db.prepare('SELECT name FROM customers WHERE enabled=1 ORDER BY name').all(),
+    stored: db.prepare('SELECT count(*) n, max(synced) last FROM jobs').get(),
+    // 依叫修日期歸屬時，任務可能排到區間之後，多抓兩週
+    syncTo: data.basis === 'task' ? (data.to < today() ? data.to : today()) : (later < today() ? later : today()),
+  });
+};
+app.get('/tasks', auth.adminOnly, (req, res) => tasksView(req, res, req.query));
+app.get('/tasks.xlsx', auth.adminOnly, (req, res) => {
+  const { from, to, rows } = tasksData(req.query);
+  res.attachment(`performance-${from}_${to}.xlsx`).send(toXlsx([tasks.HEADERS, ...rows]));
+});
+app.post('/admin/tasks/sync', async (req, res) => {
+  const from = str(req.body.syncFrom), to = str(req.body.syncTo);
+  const span = (Date.parse(to) - Date.parse(from)) / 86400000;
+  if (busy) return tasksView(req, res, req.body, '另一個同步正在執行');
+  if (!(isDate(from) && isDate(to) && span >= 0 && span <= 186)) return tasksView(req, res, req.body, '同步區間需在 186 天內');
+  busy = true;
+  try {
+    const r = await tasks.sync(from, to);
+    tasksView(req, res, req.body, `取回 ${r.jobs} 件完成任務（扣 ${r.jobs} 筆額度），維護紀錄單 ${r.records} 張`);
+  } catch (e) {
+    console.error('tasks sync failed:', e.message);
+    tasksView(req, res, req.body, `同步失敗：${e.message}`);
+  } finally { busy = false; }
+});
+
+app.post('/admin/parttime/members', (req, res) => {
+  const picked = [].concat(req.body.member || []);
+  set('parttime', JSON.stringify(activeUsers().map((u) => u.user_id).filter((id) => picked.includes(id))));
+  parttimeView(req, res, { month: req.body.month }, '已儲存兼職名單');
+});
+
+app.post('/admin/parttime/sync', async (req, res) => {
+  const { from, to, reports } = parttimeData(req.user, req.body);
+  if (busy) return parttimeView(req, res, req.body, '另一個同步正在執行');
+  if (from > today()) return parttimeView(req, res, req.body, '不能同步未來月份');
+  if (!reports.length) return parttimeView(req, res, req.body, '沒有可同步的兼職人員');
+  busy = true;
+  try {
+    const r = await attendance.sync(from, to, reports.map((x) => x.id), { sheets: false });
+    parttimeView(req, res, req.body, `已同步 ${r.people} 人：打卡 ${r.punches} 筆`);
+  } catch (e) {
+    console.error('parttime sync failed:', e.message);
+    parttimeView(req, res, req.body, `同步失敗：${e.message}`);
+  } finally { busy = false; }
+});
+
+app.post('/admin/attendance/calendar', (req, res) => {
+  set('holidays', str(req.body.holidays).trim());
+  set('workdays', str(req.body.workdays).trim());
+  attendanceView(req, res, req.body, '已儲存假日設定');
+});
+
+app.post('/admin/attendance/sync', async (req, res) => {
+  const { from, to, warn, users, emps } = attendanceData(req.user, req.body);
+  if (busy) return attendanceView(req, res, req.body, '另一個同步正在執行');
+  if (warn) return attendanceView(req, res, req.body);
+  if (from > today()) return attendanceView(req, res, req.body, '不能同步未來日期');
+  busy = true;
+  try {
+    const r = await attendance.sync(from, to, emps.length ? emps : users.map((u) => u.user_id));
+    attendanceView(req, res, req.body, `已同步 ${r.people} 人：打卡 ${r.punches} 筆、請假 ${r.leaves} 筆、加班 ${r.ots} 筆`);
+  } catch (e) {
+    console.error('attendance sync failed:', e.message);
+    attendanceView(req, res, req.body, `同步失敗：${e.message}`);
+  } finally { busy = false; }
+});
+
+app.post('/admin/sync/:what', async (req, res) => {
+  if (busy) return adminView(res, '另一個同步正在執行');
+  busy = true;
+  try {
+    const what = req.params.what;
+    if (what === 'users') adminView(res, `已同步 ${await store.syncUsers()} 位啟用員工`);
+    else if (what === 'options') { await store.syncOptions(); adminView(res, '已更新下拉選項'); }
+    else if (what === 'customers') adminView(res, `已取回 ${await store.syncCustomers()} 筆客戶`);
+    else if (what === 'jobs') {
+      const from = str(req.body.from), to = str(req.body.to);
+      const span = (Date.parse(to) - Date.parse(from)) / 86400000;
+      if (!(span >= 0 && span <= 92)) return adminView(res, '日期區間需在 93 天內');
+      const r = await store.syncJobs(from, to);
+      adminView(res, `取回 ${r.jobs} 筆任務（扣 ${r.jobs} 筆額度），其中維護紀錄 ${r.records} 筆`);
+    } else res.status(404).send('無此項目');
+  } catch (e) {
+    console.error('sync failed:', e.message);
+    adminView(res, `同步失敗：${e.message}`);
+  } finally { busy = false; }
+});
+
+app.post('/admin/password', (req, res) => {
+  const password = str(req.body.password);
+  if (password.length < 10) return adminView(res, '密碼至少 10 碼');
+  db.prepare('UPDATE users SET pass=? WHERE user_id=?').run(auth.hash(password), str(req.body.user_id));
+  db.prepare('DELETE FROM sessions WHERE user_id=?').run(str(req.body.user_id));
+  adminView(res, '已設定密碼');
+});
+
+if (require.main === module) {
+  app.listen(Number(process.env.PORT) || 3080, process.env.HOST || '127.0.0.1');
+}
+module.exports = app;

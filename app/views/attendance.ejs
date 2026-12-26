@@ -1,0 +1,90 @@
+<%- include('head') %>
+<h1>考勤查詢</h1>
+<% if (message) { %><p class="card notice" role="status"><%= message %></p><% } %>
+<form class="card filters" action="/attendance">
+  <button hidden>查詢</button><%# 按 Enter 時走查詢，而不是本期按鈕 %>
+  <label>起日<input type="date" name="from" value="<%= from %>" required></label>
+  <label>迄日<input type="date" name="to" value="<%= to %>" required></label>
+  <% for (const p of periods) { %>
+  <button class="sub" name="period" value="<%= p.n %>" <% if (p.from === from && p.to === to) { %>aria-current="true"<% } %>><%= p.label %> <%= p.from.slice(5).replace('-', '/') %> ～ <%= p.to.slice(5).replace('-', '/') %></button>
+  <% } %>
+  <% if (user.role === 'admin') { %>
+  <fieldset class="people">
+    <legend>人員（不勾＝全部）</legend>
+    <% for (const u of users) { %><label><input type="checkbox" name="emp" value="<%= u.user_id %>" <%= emps.includes(u.user_id) ? 'checked' : '' %>><%= u.name %></label><% } %>
+    <button type="button" class="sub" data-check="1">全選</button>
+    <button type="button" class="sub" data-check="">清除</button>
+  </fieldset>
+  <% } %>
+  <button>查詢</button>
+  <button class="sub" formaction="/attendance.csv">匯出 CSV</button>
+</form>
+
+<div class="card scroll">
+<table>
+  <tr><th>姓名</th><th>出勤天</th><th>遲到</th><th>早退</th><th>缺卡天</th><th>請假</th><th>加班時數</th><th>同步時間</th></tr>
+  <% for (const r of reports) { const t = r.total; %>
+  <tr>
+    <td><a href="/attendance?<%= new URLSearchParams({ from, to, emp: r.id }) %>"><%= r.name %></a></td>
+    <% if (r.synced) { %>
+    <td><%= t.worked %></td><td><%= t.lateCount %> 次 / <%= t.lateMin %> 分</td><td><%= t.earlyCount %> 次 / <%= t.earlyMin %> 分</td>
+    <td><%= t.missing %></td><td><%= t.leaveDays %> 天 <%= t.leaveHours %> 時</td><td><%= t.otHours %></td><td><%= r.synced %><% if (r.gap) { %> <span class="error">（<%= r.gap %> 起未同步）</span><% } %></td>
+    <% } else { %><td colspan="7" class="hint">這個區間尚未同步</td><% } %>
+  </tr>
+  <% } %>
+</table>
+</div>
+
+<% for (const detail of details) { %>
+<div class="card scroll">
+  <h2><%= detail.name %> 每日紀錄</h2>
+  <table>
+    <tr><th>日期</th><th>班別</th><th>簽到</th><th>簽退</th><th>狀態</th></tr>
+    <% for (const d of detail.days) { %>
+    <tr class="<%= d.rest ? 'rest' : '' %>">
+      <td><%= d.date %>（<%= '日一二三四五六'[new Date(d.date + 'T00:00:00Z').getUTCDay()] %>）</td>
+      <td><%= d.shift %></td><td><%= d.in %></td><td><%= d.out %></td>
+      <td class="<%= d.late || d.early || d.missing ? 'error' : '' %>"><%= d.notes.join('、') %></td>
+    </tr>
+    <% } %>
+    <% if (!detail.days.length) { %><tr><td colspan="5" class="empty">沒有打卡資料</td></tr><% } %>
+  </table>
+  <p class="hint">班別名稱含「兼職」者，有打卡算出勤，不判遲到、早退、缺卡。</p>
+  <% for (const [title, list, kind] of [['請假', detail.leaves, 'leave'], ['加班', detail.ots, 'ot']]) { %>
+  <h2><%= title %></h2>
+  <% if (!list.length) { %><p class="hint">沒有已生效的紀錄</p><% } else { %>
+  <table>
+    <tr><th>類型</th><th>開始</th><th>結束</th><th>區間內時數</th><th>原因</th></tr>
+    <% for (const x of list) { %>
+    <tr><td><%= kind === 'leave' ? x.leave_type_name : x.ot_type_name %></td><td><%= x.start %></td><td><%= x.end %></td>
+      <td><%= kind === 'leave' ? `${x.days_in} 天 ${x.hours_in} 時` : x.hours_in %>
+        <% if (x.split) { %><span class="hint">（跨期，整張 <%= kind === 'leave' ? `${x.leave_days || 0} 天 ${x.leave_hours || 0} 時` : (x.actual_total_hours ?? x.total_hours) %>）</span><% } %></td>
+      <td class="clip"><%= x.reason %></td></tr>
+    <% } %>
+  </table>
+  <% } } %>
+</div>
+<% } %>
+
+<% if (user.role === 'admin') { %>
+<div class="card">
+  <h2>從筋斗雲同步 <%= from %> ～ <%= to %></h2>
+  <p class="hint">打卡按「每人每月」扣考勤匯出額度（26 日到次月 25 日跨兩個月，每人扣 2 筆），請假、加班每筆扣 1 筆。重新同步會再扣。</p>
+  <form method="post" action="/admin/attendance/sync" data-confirm="會扣考勤匯出額度，確定同步？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="from" value="<%= from %>"><input type="hidden" name="to" value="<%= to %>"><% for (const e of emps) { %><input type="hidden" name="emp" value="<%= e %>"><% } %>
+    <% if (emps.length) { %><p>對象：<%= reports.map((r) => r.name).join('、') %></p><% } %>
+    <button>同步<%= emps.length ? `勾選的 ${emps.length} 人` : `全部 ${users.length} 人` %></button>
+  </form>
+</div>
+<div class="card">
+  <h2>假日設定</h2>
+  <p class="hint">週六、日預設為休假日。請填國定假日和補班日，日期格式 2027-01-01，可用空白或換行分隔。</p>
+  <form method="post" action="/admin/attendance/calendar">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="from" value="<%= from %>"><input type="hidden" name="to" value="<%= to %>"><% for (const e of emps) { %><input type="hidden" name="emp" value="<%= e %>"><% } %>
+    <label>國定假日<textarea name="holidays" rows="4"><%= holidays %></textarea></label>
+    <label>補班日<textarea name="workdays" rows="2"><%= workdays %></textarea></label>
+    <p><button class="sub">儲存假日</button></p>
+  </form>
+</div>
+<% } %>
+<%- include('foot') %>
