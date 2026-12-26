@@ -283,7 +283,11 @@ app.get('/sync', need('syncData'), (req, res) => syncView(res));
 // 密鑰不送回畫面
 const ssoInfo = () => {
   const cfg = sso.config();
-  return cfg ? { on: true, url: cfg.url, tenant: cfg.tenant, clientId: cfg.clientId, redirect: sso.redirectUri(cfg.url) } : { on: false };
+  const cert = sso.certificate();
+  return {
+    on: sso.enabled(), url: cfg?.url, tenant: cfg?.tenant, clientId: cfg?.clientId, redirect: cfg && sso.redirectUri(cfg.url),
+    cert: cert && { fingerprint: cert.fingerprint, expires: cert.expires, soon: Date.parse(cert.expires) - Date.now() < 60 * 86400000 },
+  };
 };
 const adminView = (res, message = '', newKey = '') => {
   const part = parttime.partTimeIds();
@@ -298,13 +302,28 @@ app.post('/admin/sso', async (req, res) => {
   const before = get('sso');
   try {
     sso.save(req.body);
-    await sso.discover(sso.config()); // 確認租戶存在；密鑰要實際登入才驗得到
+    await sso.discover(sso.config()); // 確認租戶存在；憑證要實際登入才驗得到
     adminView(res, '已儲存。請用無痕視窗測試 Microsoft 365 登入');
   } catch (e) {
     if (before) set('sso', before); else sso.disable();
     if (!e.expose) console.error('sso setup failed:', e.message);
     adminView(res, e.expose ? e.message : '連不上這個租戶，請確認租戶 ID；設定未變更');
   }
+});
+app.post('/admin/sso/cert', (req, res) => {
+  try {
+    sso.createCertificate();
+    adminView(res, '已產生憑證，請下載並上傳到 Entra');
+  } catch (e) {
+    console.error('certificate failed:', e.message);
+    adminView(res, '產生憑證失敗，請確認主機已安裝 openssl');
+  }
+});
+// 只提供公開憑證，私鑰不離開主機
+app.get('/admin/sso/sjdc-sso.cer', (req, res) => {
+  const cert = sso.certificate();
+  if (!cert) return res.status(404).send('尚未產生憑證');
+  res.attachment('sjdc-sso.cer').send(cert.cert);
 });
 app.post('/admin/sso/disable', (req, res) => {
   sso.disable();

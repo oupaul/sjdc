@@ -7,13 +7,25 @@
 </div>
 <div class="card">
   <h2>Microsoft 365 登入</h2>
-  <p class="hint"><% if (sso.on) { %>已啟用。重新導向 URI：<%= sso.redirect %>。一般同仁只能用 Microsoft 365 登入，管理員仍可用密碼。<% } else { %>未啟用。先在 Entra 註冊單一租戶應用程式，重新導向 URI（Web）填「網站網址/auth/callback」，再把下面資料填上。<% } %></p>
+  <p class="hint"><% if (sso.on) { %>已啟用。重新導向 URI：<%= sso.redirect %>。一般同仁只能用 Microsoft 365 登入，管理員仍可用密碼。<% } else { %>未啟用。使用憑證驗證，不需要用戶端密鑰。<% } %></p>
+  <h3>1. 憑證</h3>
+  <% if (sso.cert) { %>
+    <p class="<%= sso.cert.soon ? 'error' : 'hint' %>">到期日 <%= sso.cert.expires %><%= sso.cert.soon ? '（即將到期，請更換）' : '' %>；指紋 <%= sso.cert.fingerprint %></p>
+  <% } else { %><p class="hint">先產生憑證，私鑰只留在本系統。</p><% } %>
+  <div class="actions">
+    <% if (sso.cert) { %><a class="btn sub" href="/admin/sso/sjdc-sso.cer">下載憑證</a><% } %>
+    <form method="post" action="/admin/sso/cert"<% if (sso.cert) { %> data-confirm="舊憑證立即失效，上傳新憑證到 Entra 前同仁無法用 Microsoft 365 登入，確定？"<% } %>>
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="<%= sso.cert ? 'sub' : '' %>"><%= sso.cert ? '重新產生' : '產生憑證' %></button>
+    </form>
+  </div>
+  <h3>2. 上傳到 Entra</h3>
+  <p class="hint">註冊單一租戶應用程式，重新導向 URI（Web）填「網站網址/auth/callback」，在「憑證及祕密 → 憑證」上傳剛下載的檔案。</p>
+  <h3>3. 填寫並啟用</h3>
   <form method="post" action="/admin/sso">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <label>網站網址<input type="url" name="url" value="<%= sso.url || '' %>" placeholder="https://" required></label>
     <label>目錄（租戶）ID<input name="tenant" value="<%= sso.tenant || '' %>" required autocomplete="off"></label>
     <label>應用程式（用戶端）ID<input name="clientId" value="<%= sso.clientId || '' %>" required autocomplete="off"></label>
-    <label>用戶端密鑰的「值」<input type="password" name="secret" autocomplete="new-password" placeholder="<%= sso.on ? '已設定（留空則沿用）' : '' %>"></label>
     <p><button>儲存<%= sso.on ? '' : '並啟用' %></button></p>
   </form>
   <% if (sso.on) { %>
