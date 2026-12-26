@@ -15,11 +15,11 @@
 - 唯讀 API `GET /api/v1/performance-tasks`（`app/src/api.js`）；金鑰在管理頁產生／停用（`app/src/apikey.js`，只存雜湊，不用環境變數）
 
 ## 進行中（含檔案路徑）
-- 績效系統（`../performance-system`）的匯入功能：已 commit 並推送 `master`（d9e3447），正式機未佈署。細節見該專案的 `docs/ai/HANDOFF.md`。
+- 績效系統（`../performance-system`）的匯入功能：已 commit 並推送 `master`（d9e3447），正式機已更新，使用者確認看得到設定畫面（尚未設定連線，等本系統上 PVE）。細節見該專案的 `docs/ai/HANDOFF.md`。
 - 測試版績效系統：sjdc-test 的 `perf-test` 服務，http://localhost:3081 ，帳號見 `~/.config/sjdc/perf-test-login.txt`。確認完可移除（服務、`/srv/apps/perf-test`、帳號 `perftest`）。
 
 ## 下一步（依優先順序）
-1. 使用者在兩邊網頁上設定金鑰並試匯入（測試版目前未設定）；確認績效系統正式機與 PVE VM 是否同一內網
+1. 取得 PVE VM 的內網 IP、網域；確認與績效系統正式機是否同一內網
 2. 部署到 PVE（Ubuntu 26.04），設 HTTPS、`COOKIE_SECURE=1`
 3. M365 SSO（需先在 Entra 註冊應用程式），再對應筋斗雲帳號
 4. 紀錄單回寫筋斗雲（`import_Job`；需測試客戶與工程師帳號）
@@ -32,6 +32,7 @@
 - 績效匯出的勾選人員不會記住；「實際完成日／延遲天數」欄位提過、未要求。
 
 ## 注意事項（踩過的坑、不可動的部分）
+- 版控：GitHub 私有 repo `oupaul/sjdc`（`main`）。原廠文件與含客戶資料的樣本不納入。
 - **額度**：打卡按「人 × 自然月」扣（26～25 日週期每人扣 2），請假／加班與客戶按筆，任務匯出按取回件數。重新同步會再扣。畫面查詢、匯出、API 只讀本地資料庫。
 - 打卡主鍵含班別（`slot`）；只用人＋日期會讓第二班蓋掉第一班。
 - 部署前比對 Mac 與 VM 的檔案雜湊（virtiofs 曾讀到舊內容）。
