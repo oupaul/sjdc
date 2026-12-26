@@ -11,7 +11,15 @@ if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-fund; else npm in
 npm audit --audit-level=high
 npm test
 install -d -o sjdc -g sjdc -m 700 /var/lib/sjdc
-cp deploy/sjdc.service /etc/systemd/system/
+install -d -o sjdc -g sjdc -m 700 /var/backups/sjdc
+# 服務使用執行本腳本時的 node（主機另裝 Node 22 時用 PATH 指定）
+NODE_BIN="$(command -v node)"
+for unit in sjdc.service sjdc-backup.service sjdc-backup.timer; do
+  sed "s|/usr/bin/node|$NODE_BIN|" "deploy/$unit" > "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
 systemctl enable sjdc
 systemctl restart sjdc
+systemctl enable --now sjdc-backup.timer
+# 安裝後立刻備份一次，確認備份可用
+systemctl start sjdc-backup.service

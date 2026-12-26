@@ -1,0 +1,14 @@
+[Unit]
+Description=SJDC database backup
+
+[Service]
+Type=oneshot
+User=sjdc
+Environment=TZ=Asia/Taipei DATA_DIR=/var/lib/sjdc BACKUP_DIR=/var/backups/sjdc
+ExecStart=/usr/bin/node /srv/apps/sjdc/src/backup.js
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/sjdc /var/lib/sjdc
