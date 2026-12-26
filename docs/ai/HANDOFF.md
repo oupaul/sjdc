@@ -4,7 +4,7 @@
 2026-12-26 / Claude Code
 
 ## 目前目標
-讓績效系統直接向本系統拉任務資料；等使用者在測試版確認。
+正式機已上線（https://sjdc.ai4ou.com），進行上線後設定。
 
 ## 已完成（已部署在 sjdc-test，26 項測試通過）
 - 同步員工（只取啟用）、下拉選項、客戶、任務
@@ -15,15 +15,17 @@
 - 唯讀 API `GET /api/v1/performance-tasks`（`app/src/api.js`）；金鑰在管理頁產生／停用（`app/src/apikey.js`，只存雜湊，不用環境變數）
 
 ## 進行中（含檔案路徑）
-- 績效系統（`../performance-system`）的匯入功能：已 commit 並推送 `master`（d9e3447），正式機已更新，使用者確認看得到設定畫面（尚未設定連線，等本系統上 PVE）。細節見該專案的 `docs/ai/HANDOFF.md`。
-- 測試版績效系統：sjdc-test 的 `perf-test` 服務，http://localhost:3081 ，帳號見 `~/.config/sjdc/perf-test-login.txt`。確認完可移除（服務、`/srv/apps/perf-test`、帳號 `perftest`）。
+- 正式機已部署並搬入測試機資料（不需重新同步）。
+- 績效系統正式機在另一台主機，尚未設定連線。
+- OrbStack 的 `sjdc-test`（含 `perf-test`）仍在，只作測試；在測試機按同步一樣會扣筋斗雲額度。
 
 ## 下一步（依優先順序）
-1. 取得 PVE VM 的內網 IP、網域；確認與績效系統正式機是否同一內網
-2. 部署到 PVE（Ubuntu 26.04），設 HTTPS、`COOKIE_SECURE=1`
-3. M365 SSO（需先在 Entra 註冊應用程式），再對應筋斗雲帳號
-4. 紀錄單回寫筋斗雲（`import_Job`；需測試客戶與工程師帳號）
-5. 備註／零件欄位的 field ID 尚未取得
+1. Cloudflare Access 限制存取，**`/api/v1/` 需設 Bypass**，否則績效系統連不進來
+2. 正式機管理頁產生 API 金鑰，填到績效系統「帳號」分頁
+3. 正式機資料庫定期備份（目前沒有）
+4. M365 SSO（需在 Entra 註冊應用程式）
+5. 紀錄單回寫筋斗雲（`import_Job`）
+6. 備註／零件欄位的 field ID 尚未取得
 
 ## 卡點與待確認問題
 - 4～6 月筆數和筋斗雲統計有少量任務對不起來，需雲端任務清單比對編號。

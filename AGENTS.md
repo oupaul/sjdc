@@ -11,6 +11,11 @@ Node.js 22（`node:sqlite`）、Express + EJS，套件只有這兩個且版本�
 - 部署到測試機（OrbStack VM `sjdc-test`，會跑 audit 與測試）：
   `orb -m sjdc-test -u root bash "$PWD/app/deploy/install.sh" "$PWD/app"`
 - 網址：http://localhost:3080
+- **正式機**：https://sjdc.ai4ou.com（Cloudflare Tunnel），內網主機 `10.201.15.68`，帳號 `itadmin`。
+  - 同一台跑著其他正式系統，**不要升級系統的 Node**。本系統用 `/opt/node22`，服務以 drop-in `/etc/systemd/system/sjdc.service.d/node22.conf` 指定。
+  - 更新：把 `app/` rsync 到主機家目錄（排除 `node_modules`、`data`），再以 root 執行
+    `PATH=/opt/node22/bin:$PATH bash <目錄>/deploy/install.sh <目錄>`。需要 sudo 密碼，由使用者操作或暫時開放。
+  - 環境設定 `/etc/sjdc/sjdc.env`（`HOST=127.0.0.1`、`COOKIE_SECURE=1`）、資料庫 `/var/lib/sjdc/`。
 
 ## 機敏資料位置（只記位置）
 - 本機憑證、測試帳號、API 樣本：`~/.config/sjdc/`
