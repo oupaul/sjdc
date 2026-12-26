@@ -61,6 +61,21 @@ test('管理頁產生金鑰：只顯示一次，可直接使用', async (t) => {
   assert.ok(!(await req('/admin')).text.includes(key));
   const call = () => fetch(`${base}/api/v1/performance-tasks?from=2026-04-01&to=2026-06-30`, { headers: { Authorization: `Bearer ${key}` } });
   assert.strictEqual((await call()).status, 200);
+
+  // 來源 IP 白名單
+  const from = async (ip) => (await fetch(`${base}/api/v1/performance-tasks?from=2026-04-01&to=2026-06-30`, { headers: { Authorization: `Bearer ${key}`, 'CF-Connecting-IP': ip } })).status;
+  const save = async (ips) => (await req('/admin/apikey/ips', { _csrf: csrf, ips })).text;
+  assert.match(await save('203.0.113.10 999.1.1.1'), /沒有儲存：999\.1\.1\.1/);
+  for (const bad of ['10.0.0.0/0', '10.0.0.0/33', '10.0.0.0/8/8', 'example.com']) assert.match(await save(bad), /沒有儲存/);
+  assert.deepStrictEqual(apikey.ips(), []);
+  await save('203.0.113.10\r\n198.51.100.0/28, 2001:db8::/64');
+  for (const ip of ['203.0.113.10', '::ffff:203.0.113.10', '198.51.100.15', '2001:db8::1234']) assert.strictEqual(await from(ip), 200, ip);
+  for (const ip of ['203.0.113.11', '198.51.100.16', '2001:db8:1::1']) assert.strictEqual(await from(ip), 403, ip);
+  assert.strictEqual((await call()).status, 403); // 沒有 CF 標頭時以連線位址判斷
+  assert.match((await req('/admin')).text, /最近一次被拒絕：127\.0\.0\.1/);
+  assert.strictEqual(apikey.clientIp({ socket: { remoteAddress: '192.0.2.5' }, headers: { 'cf-connecting-ip': '203.0.113.10' } }), '192.0.2.5');
+  await save('');
+  assert.strictEqual((await call()).status, 200);
   await req('/admin/apikey/disable', { _csrf: csrf });
   assert.strictEqual((await call()).status, 404);
 });

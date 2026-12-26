@@ -292,7 +292,7 @@ const ssoInfo = () => {
 const adminView = (res, message = '', newKey = '') => {
   const part = parttime.partTimeIds();
   res.render('admin', {
-    message, newKey, apiKey: apikey.info(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    message, newKey, apiKey: apikey.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
     users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass,sso_oid IS NOT NULL bound FROM users WHERE enabled=1 ORDER BY name').all()
       .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
   });
@@ -350,6 +350,11 @@ app.post('/admin/role', (req, res) => {
   adminView(res, '已更新角色');
 });
 app.post('/admin/apikey/generate', (req, res) => adminView(res, '', apikey.generate()));
+app.post('/admin/apikey/ips', (req, res) => {
+  const bad = apikey.saveIps(typeof req.body.ips === 'string' ? req.body.ips : '');
+  if (bad.length) return adminView(res, `IP 格式不正確，沒有儲存：${bad.join('、')}`);
+  adminView(res, apikey.ips().length ? '已儲存 API 允許的來源 IP' : '已取消 API 來源 IP 限制');
+});
 app.post('/admin/apikey/disable', (req, res) => {
   apikey.disable();
   adminView(res, '已停用 API 金鑰');

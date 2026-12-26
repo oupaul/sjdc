@@ -12,6 +12,12 @@ router.use((req, res, next) => {
   if (!apikey.info()) return res.status(404).json({ error: 'API 未啟用' });
   const [, key] = /^Bearer (\S+)$/.exec(str(req.headers.authorization)) || [];
   if (!key || !apikey.verify(key)) return res.status(401).json({ error: '金鑰錯誤' });
+  // 金鑰正確才檢查與記錄來源，避免紀錄被網路掃描洗掉
+  const ip = apikey.clientIp(req);
+  if (!apikey.allowed(ip)) {
+    apikey.reject(ip);
+    return res.status(403).json({ error: '來源 IP 未在允許名單' });
+  }
   next();
 });
 

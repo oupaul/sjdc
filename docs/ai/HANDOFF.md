@@ -13,6 +13,7 @@
 - 兼職工時：依自然月計算打卡時數
 - 績效匯出：預設任務日期＋指派人員，Excel 下載
 - 唯讀 API `GET /api/v1/performance-tasks`（`app/src/api.js`）；金鑰在管理頁產生／停用（`app/src/apikey.js`，只存雜湊，不用環境變數）
+- API 來源 IP 白名單：系統設定頁維護（IP／網段，留空不限制），不在名單回 403 並顯示最近一次被拒絕的 IP。已在 sjdc-test，已 commit，正式機待 `update.sh`
 
 ## 進行中（含檔案路徑）
 - 正式機已部署並搬入測試機資料（不需重新同步）。
@@ -22,9 +23,9 @@
 
 ## 下一步（依優先順序）
 1. Cloudflare Access 限制存取，**`/api/v1/` 需設 Bypass**，否則績效系統連不進來
-2. 正式機管理頁產生 API 金鑰，填到績效系統「帳號」分頁
+2. 正式機管理頁產生 API 金鑰，填到績效系統「帳號」分頁；白名單填績效系統主機的**對外** IP（在該主機 `curl -s https://sjdc.ai4ou.com/cdn-cgi/trace`）
 3. 確認 PVE 有排這台 VM 的備份（每日資料庫備份已建立，但在同一顆磁碟）
-4. M365 SSO 程式完成（`app/src/sso.js`，測試用假的登入服務）；待使用者 commit／`update.sh`、在系統設定產生憑證、到 Entra 註冊並上傳、填資料後以真實帳號試登入（憑證 2 年到期）
+4. M365 SSO 程式完成（`app/src/sso.js`，測試用假的登入服務）；已 commit 並推送（9cc05c4），待使用者 `update.sh`、在系統設定產生憑證、到 Entra 註冊並上傳、填資料後以真實帳號試登入（憑證 2 年到期）
 5. 紀錄單回寫筋斗雲（`import_Job`）
 6. 備註／零件欄位的 field ID 尚未取得
 

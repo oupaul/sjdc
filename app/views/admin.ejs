@@ -51,6 +51,13 @@
     </form>
     <% } %>
   </div>
+  <form method="post" action="/admin/apikey/ips">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>允許的來源 IP<textarea name="ips" rows="3" autocomplete="off" placeholder="例如 203.0.113.10 或 203.0.113.0/28"><%= apiIps.join('\n') %></textarea></label>
+    <p class="hint">一行一個 IP 或網段。填績效系統主機對外上網的 IP；留空代表不限制。<%= apiIps.length ? '目前只允許名單內的來源。' : '目前不限制來源。' %></p>
+    <% if (apiRejected) { %><p class="hint">最近一次被拒絕：<%= apiRejected.ip %>（<%= apiRejected.at %>）</p><% } %>
+    <div class="actions"><button class="sub">儲存來源 IP</button></div>
+  </form>
 </div>
 <div class="card scroll">
   <h2>角色權限</h2>
