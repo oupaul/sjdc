@@ -1,10 +1,22 @@
 <%- include('head') %>
 <% const d = r.data; const row = (label, value) => ({ label, value }); %>
-<h1>維護記錄單 <span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : '草稿' %></span></h1>
+<h1>維護記錄單 <span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : '草稿' %></span></h1>
+<% if (r.logged) { %><p class="hint">已於 <%= r.logged %> 標記為登錄到筋斗雲。</p><% } %>
 <p class="actions">
   <% if (editable) { %><a class="btn sub" href="/records/<%= r.id %>/edit">編輯</a><% } %>
   <% if (can.create) { %><a class="btn sub" href="/new?from=<%= r.id %>">複製成新紀錄</a><% } %>
 </p>
+<% if (editable) { %>
+<div class="actions">
+  <form method="post" action="/records/<%= r.id %>/logged">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="logged" value="<%= r.logged ? '0' : '1' %>">
+    <button class="sub"><%= r.logged ? '取消「已登錄」' : '標記已登錄筋斗雲' %></button>
+  </form>
+  <form method="post" action="/records/<%= r.id %>/delete" data-confirm="刪除後無法復原，確定刪除這筆草稿？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">刪除草稿</button>
+  </form>
+</div>
+<% } %>
 <div class="card">
 <dl>
 <% for (const f of [row('叫修編號', d.job_no), row('叫修日期', d.call_date), row('工程人員', d.engineer),

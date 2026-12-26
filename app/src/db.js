@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS records(
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 `);
 
+// logged：草稿內容已登錄到筋斗雲的時間，清單預設隱藏
+if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'logged')) db.exec('ALTER TABLE records ADD COLUMN logged TEXT');
+
 const get = (key) => db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
 const set = (key, value) => db.prepare(
   'INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);

@@ -88,6 +88,14 @@ function findRecord(req) {
   return { ...r, data: JSON.parse(r.data) };
 }
 
+// 紀錄清單的來源篩選；預設不列出已登錄的草稿
+const SOURCES = {
+  '': { label: '全部（不含已登錄）', where: 'logged IS NULL' },
+  cloud: { label: '筋斗雲', where: "source='cloud'" },
+  draft: { label: '草稿', where: "source='draft' AND logged IS NULL" },
+  logged: { label: '已登錄', where: 'logged IS NOT NULL' },
+};
+
 // 沒有紀錄查詢權限的人，首頁導向第一個可用的功能
 app.get('/', (req, res) => {
   const can = req.user.perm;
@@ -97,8 +105,9 @@ app.get('/', (req, res) => {
     return to ? res.redirect(to[0]) : deny(res);
   }
   const q = str(req.query.q).trim(), from = str(req.query.from), to = str(req.query.to);
+  const src = Object.hasOwn(SOURCES, str(req.query.src)) ? str(req.query.src) : '';
   const page = Math.max(1, Number(req.query.page) || 1);
-  const where = ['1=1'], args = [];
+  const where = [SOURCES[src].where], args = [];
   if (can.records !== 'all') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
   if (q) { where.push('(instr(cust_name,?)>0 OR instr(job_id,?)>0 OR instr(data,?)>0)'); args.push(q, q, q); }
   if (from) { where.push('call_date>=?'); args.push(from); }
@@ -107,13 +116,27 @@ app.get('/', (req, res) => {
   const total = db.prepare(`SELECT count(*) n FROM records WHERE ${w}`).get(...args).n;
   const rows = db.prepare(`SELECT * FROM records WHERE ${w} ORDER BY call_date DESC, id DESC LIMIT 50 OFFSET ?`)
     .all(...args, (page - 1) * 50).map((r) => ({ ...r, data: JSON.parse(r.data) }));
-  res.render('list', { rows, total, page, q, from, to });
+  res.render('list', { rows, total, page, q, from, to, src, SOURCES });
 });
 
 app.get('/records/:id', need('records'), (req, res) => {
   const r = findRecord(req);
   if (!r) return res.status(404).send('查無紀錄');
   res.render('detail', { r, editable: canEdit(req, r), client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+});
+
+// 草稿的管理：和編輯同一組權限（建立者與管理員），筋斗雲紀錄不可動
+app.post('/records/:id/logged', need('create'), (req, res) => {
+  const r = findRecord(req);
+  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
+  db.prepare('UPDATE records SET logged=? WHERE id=?').run(req.body.logged === '1' ? new Date().toLocaleString('sv-SE') : null, r.id);
+  res.redirect(`/records/${r.id}`);
+});
+app.post('/records/:id/delete', need('create'), (req, res) => {
+  const r = findRecord(req);
+  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
+  db.prepare('DELETE FROM records WHERE id=?').run(r.id);
+  res.redirect('/?src=draft');
 });
 
 function formView(req, res, record, error = '') {

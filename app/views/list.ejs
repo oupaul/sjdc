@@ -4,6 +4,7 @@
   <label>關鍵字<input name="q" value="<%= q %>" placeholder="客戶、單號、內容"></label>
   <label>叫修起日<input type="date" name="from" value="<%= from %>"></label>
   <label>叫修迄日<input type="date" name="to" value="<%= to %>"></label>
+  <label>來源<select name="src"><% for (const key in SOURCES) { %><option value="<%= key %>" <%= src === key ? 'selected' : '' %>><%= SOURCES[key].label %></option><% } %></select></label>
   <button>查詢</button>
 </form>
 <div class="card scroll">
@@ -16,14 +17,14 @@
     <td><%= r.cust_name %></td>
     <td><%= r.data.engineer %></td>
     <td class="clip"><%= (r.data.need || '').slice(0, 40) %></td>
-    <td><span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : '草稿' %></span></td>
+    <td><span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : '草稿' %></span></td>
   </tr>
   <% } %>
   <% if (!rows.length) { %><tr><td colspan="6" class="empty">沒有符合的紀錄</td></tr><% } %>
 </table>
 </div>
 <p class="pager">共 <%= total %> 筆
-  <% const link = (p) => '?' + new URLSearchParams({ q, from, to, page: p }); %>
+  <% const link = (p) => '?' + new URLSearchParams({ q, from, to, src, page: p }); %>
   <% if (page > 1) { %><a href="<%= link(page - 1) %>">上一頁</a><% } %>
   <% if (page * 50 < total) { %><a href="<%= link(page + 1) %>">下一頁</a><% } %>
 </p>
