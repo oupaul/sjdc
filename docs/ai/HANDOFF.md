@@ -16,7 +16,7 @@
 
 ## 進行中（含檔案路徑）
 - 正式機已部署並搬入測試機資料（不需重新同步）。
-- 角色權限與左側選單（`app/src/perm.js`、`views/head.ejs`）：已在 sjdc-test 驗證，**正式機未更新**（程式已 commit）。
+- 角色權限與左側選單（`app/src/perm.js`、`views/head.ejs`）：已在 sjdc-test 驗證，正式機待使用者執行 `/home/itadmin/sjdc/update.sh`。
 - 績效系統正式機在另一台主機，尚未設定連線。
 - OrbStack 的 `sjdc-test`（含 `perf-test`）仍在，只作測試；在測試機按同步一樣會扣筋斗雲額度。
 
