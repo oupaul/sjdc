@@ -17,7 +17,7 @@
     <td><%= r.cust_name %></td>
     <td><%= r.data.engineer %></td>
     <td class="clip"><%= (r.data.need || '').slice(0, 40) %></td>
-    <td><span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : '草稿' %></span></td>
+    <td><span class="badge <%= r.source %>"><%= r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : '草稿' %></span></td>
   </tr>
   <% } %>
   <% if (!rows.length) { %><tr><td colspan="6" class="empty">沒有符合的紀錄</td></tr><% } %>

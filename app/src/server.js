@@ -11,6 +11,7 @@ const perm = require('./perm');
 const sso = require('./sso');
 const { toXlsx } = require('./xlsx');
 const { KEYS, compute, replyText } = require('./fields');
+const push = require('./push');
 
 const app = express();
 app.set('view engine', 'ejs');
@@ -122,7 +123,7 @@ app.get('/', (req, res) => {
 app.get('/records/:id', need('records'), (req, res) => {
   const r = findRecord(req);
   if (!r) return res.status(404).send('查無紀錄');
-  res.render('detail', { r, editable: canEdit(req, r), client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+  res.render('detail', { r, error: str(req.query.error), editable: canEdit(req, r), client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
 });
 
 // 草稿的管理：和編輯同一組權限（建立者與管理員），筋斗雲紀錄不可動
@@ -130,6 +131,23 @@ app.post('/records/:id/logged', need('create'), (req, res) => {
   const r = findRecord(req);
   if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
   db.prepare('UPDATE records SET logged=? WHERE id=?').run(req.body.logged === '1' ? new Date().toLocaleString('sv-SE') : null, r.id);
+  res.redirect(`/records/${r.id}`);
+});
+app.post('/records/:id/push', need('create'), async (req, res) => {
+  const r = findRecord(req);
+  if (!r || !canEdit(req, r) || r.logged) return res.status(404).send('查無可送出的草稿');
+  try {
+    await push.push(r);
+    res.redirect(`/records/${r.id}`);
+  } catch (e) {
+    if (!e.expose) console.error('push failed:', e.message);
+    res.redirect(`/records/${r.id}?${new URLSearchParams({ error: e.expose ? e.message : '送出失敗，請聯絡管理員' })}`);
+  }
+});
+app.post('/records/:id/push-reset', need('create'), (req, res) => {
+  const r = findRecord(req);
+  if (!r || !canEdit(req, r)) return res.status(404).send('查無草稿');
+  push.reset(r.id);
   res.redirect(`/records/${r.id}`);
 });
 app.post('/records/:id/delete', need('create'), (req, res) => {
@@ -155,7 +173,7 @@ app.get('/new', need('create'), (req, res) => {
 
 app.get('/records/:id/edit', need('create'), (req, res) => {
   const r = findRecord(req);
-  if (!r || !canEdit(req, r)) return res.status(404).send('只能編輯本系統建立的草稿');
+  if (!r || !canEdit(req, r) || r.pushed) return res.status(404).send('只能編輯本系統建立、尚未送到筋斗雲的草稿');
   formView(req, res, r);
 });
 
@@ -171,7 +189,7 @@ app.post('/save', need('create'), (req, res) => {
 
   const id = Number(b.id) || 0;
   const found = id ? db.prepare('SELECT * FROM records WHERE id=?').get(id) : null;
-  const old = found && canEdit(req, found) ? { ...found, data: JSON.parse(found.data) } : null;
+  const old = found && canEdit(req, found) && !found.pushed ? { ...found, data: JSON.parse(found.data) } : null;
   if (id && !old) return res.status(404).send('查無草稿');
   if (!data.cust_name) return formView(req, res, { id: b.id || '', data }, '請填寫客戶名稱');
   if (data.start_time && data.end_time && data.start_date && !data.hours) {

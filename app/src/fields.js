@@ -4,11 +4,12 @@ const ITEMS = {
   item_1: 'job_no', item_2: 'call_date', item_3: 'engineer', item_4: 'cust_name', item_5: 'contact',
   item_6: 'phone', item_7: 'address', item_8: 'category', item_9: 'work', item_10: 'need',
   item_11: 'start_date', item_12: 'start_time', item_13: 'end_time', item_14: 'handling',
+  item_15: 'note',
   item_27: 'cust_class', item_29: 'end_date', item_30: 'days', item_31: 'calc_hours',
   item_32: 'hours', item_99: 'total',
 };
 const SIGNATURE_ITEMS = new Set(['item_39']);
-const KEYS = [...Object.values(ITEMS), 'note'];
+const KEYS = Object.values(ITEMS);
 
 function fromReply(replyData = []) {
   const data = {}, extra = [];
@@ -61,4 +62,4 @@ function replyText(d, mode = 'client') {
   return lines.filter(Boolean).join('\n');
 }
 
-module.exports = { FORM_ID, KEYS, fromReply, compute, replyText };
+module.exports = { FORM_ID, ITEMS, KEYS, fromReply, compute, replyText };

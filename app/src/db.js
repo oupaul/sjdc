@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 
 // logged：草稿內容已登錄到筋斗雲的時間，清單預設隱藏
 if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'logged')) db.exec('ALTER TABLE records ADD COLUMN logged TEXT');
+// pushed：草稿送到筋斗雲的時間；'unknown' 代表送出結果不明
+if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'pushed')) db.exec('ALTER TABLE records ADD COLUMN pushed TEXT');
 
 const get = (key) => db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
 const set = (key, value) => db.prepare(

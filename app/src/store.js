@@ -16,6 +16,9 @@ function saveJobs(jobs) {
     VALUES('cloud',?,?,?,?,?,?,?) ON CONFLICT(reply_id) DO UPDATE SET
     owners=excluded.owners, cust_name=excluded.cust_name, call_date=excluded.call_date,
     data=excluded.data, updated=excluded.updated`);
+  // 工程師在筋斗雲送出紀錄單後，對應的已送出草稿自動標記為已登錄
+  const done = db.prepare(`UPDATE records SET logged=?, pushed=coalesce(nullif(pushed,'unknown'),?)
+    WHERE source='draft' AND pushed IS NOT NULL AND logged IS NULL AND job_id=?`);
   let n = 0;
   for (const job of jobs) {
     for (const f of job.forms_data || []) {
@@ -24,6 +27,7 @@ function saveJobs(jobs) {
       const owners = [...(job.job_assign_to || []).map((a) => a.user_id), f.reply_user_id].filter(Boolean);
       q.run(f.reply_id, job.job_id, `,${[...new Set(owners)].join(',')},`,
         d.cust_name || job.cust_name || '', d.call_date || '', JSON.stringify(d), now());
+      done.run(now(), now(), job.job_id);
       n += 1;
     }
   }
