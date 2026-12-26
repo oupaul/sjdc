@@ -1,9 +1,16 @@
 <%- include('head') %>
-<form method="post" action="/login" class="card login">
+<div class="card login">
   <h1>維護記錄系統</h1>
   <% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
-  <label>帳號<input name="user_id" autocomplete="username" required autofocus></label>
-  <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
-  <button>登入</button>
-</form>
+  <% if (sso) { %>
+  <a class="btn" href="/auth/login">使用 Microsoft 365 登入</a>
+  <details><summary>管理員密碼登入</summary>
+  <% } %>
+  <form method="post" action="/login" class="login-form">
+    <label>帳號<input name="user_id" autocomplete="username" required></label>
+    <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="<%= sso ? 'sub' : '' %>">登入</button>
+  </form>
+  <% if (sso) { %></details><% } %>
+</div>
 <%- include('foot') %>

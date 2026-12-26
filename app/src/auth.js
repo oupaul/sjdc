@@ -1,6 +1,7 @@
-// 第一版：本機測試帳號。之後以 M365 (Entra ID) SSO 取代 login()，session 機制沿用。
+// 密碼登入與 session。啟用 M365 SSO 後，密碼登入只留給管理員備援
 const crypto = require('node:crypto');
 const { db } = require('./db');
+const sso = require('./sso');
 
 const hash = (password, salt = crypto.randomBytes(16).toString('hex')) =>
   `${salt}:${crypto.scryptSync(password, salt, 64).toString('hex')}`;
@@ -17,14 +18,18 @@ function login(userId, password) {
   const f = fails.get(key);
   if (f && f.n >= 5 && Date.now() - f.at < 15 * 60000) return null;
   const user = db.prepare('SELECT * FROM users WHERE lower(user_id)=? AND enabled=1').get(key);
-  if (!user || !verify(password, user.pass)) {
+  if (!user || !verify(password, user.pass) || (sso.enabled() && user.role !== 'admin')) {
     fails.set(key, { n: f && Date.now() - f.at < 15 * 60000 ? f.n + 1 : 1, at: Date.now() });
     return null;
   }
   fails.delete(key);
+  return start(user.user_id);
+}
+
+function start(userId) {
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-    .run(token, user.user_id, crypto.randomBytes(16).toString('hex'), Date.now() + 8 * 3600000);
+    .run(token, userId, crypto.randomBytes(16).toString('hex'), Date.now() + 8 * 3600000);
   return token;
 }
 
@@ -43,4 +48,4 @@ function session(req, res, next) {
 
 const logout = (req) => { const t = cookie(req); if (t) db.prepare('DELETE FROM sessions WHERE token=?').run(t); };
 
-module.exports = { hash, login, logout, session };
+module.exports = { hash, login, start, logout, session };

@@ -6,6 +6,23 @@
   <form method="post" action="/admin/sync/options"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">更新下拉選項</button></form>
 </div>
 <div class="card">
+  <h2>Microsoft 365 登入</h2>
+  <p class="hint"><% if (sso.on) { %>已啟用。重新導向 URI：<%= sso.redirect %>。一般同仁只能用 Microsoft 365 登入，管理員仍可用密碼。<% } else { %>未啟用。先在 Entra 註冊單一租戶應用程式，重新導向 URI（Web）填「網站網址/auth/callback」，再把下面資料填上。<% } %></p>
+  <form method="post" action="/admin/sso">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>網站網址<input type="url" name="url" value="<%= sso.url || '' %>" placeholder="https://" required></label>
+    <label>目錄（租戶）ID<input name="tenant" value="<%= sso.tenant || '' %>" required autocomplete="off"></label>
+    <label>應用程式（用戶端）ID<input name="clientId" value="<%= sso.clientId || '' %>" required autocomplete="off"></label>
+    <label>用戶端密鑰的「值」<input type="password" name="secret" autocomplete="new-password" placeholder="<%= sso.on ? '已設定（留空則沿用）' : '' %>"></label>
+    <p><button>儲存<%= sso.on ? '' : '並啟用' %></button></p>
+  </form>
+  <% if (sso.on) { %>
+  <form method="post" action="/admin/sso/disable" data-confirm="停用後同仁只能用密碼登入，確定？">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">停用</button>
+  </form>
+  <% } %>
+</div>
+<div class="card">
   <h2>績效系統 API 金鑰</h2>
   <p class="hint">績效系統用這組金鑰讀取任務資料（唯讀）。<%= apiKey ? `已啟用，產生於 ${apiKey.at}。` : '目前未啟用。' %></p>
   <% if (newKey) { %>
@@ -50,7 +67,7 @@
   <h2>人員</h2>
   <p class="hint">新同步進來的員工預設為「同仁」。班別是兼職的同仁，自動套用兼職權限。</p>
   <table>
-    <tr><th>姓名</th><th>帳號</th><th>Email</th><th>角色</th><th>登入密碼</th></tr>
+    <tr><th>姓名</th><th>帳號</th><th>Email</th><th>角色</th><th>登入方式</th></tr>
     <% for (const u of users) { %>
     <tr><td><%= u.name %></td><td><%= u.user_id %></td><td><%= u.email || '（缺 Email）' %></td>
       <td><% if (u.user_id === user.user_id) { %><%= roles[u.role] %>（自己）<% } else { %>
@@ -59,7 +76,11 @@
           <select name="role" aria-label="<%= u.name %> 的角色"><% for (const r in roles) { %><option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= roles[r] %></option><% } %></select><button class="sub">套用</button>
         </form><% } %>
         <% if (u.asPartTime) { %><span class="hint">依班別視為兼職</span><% } %></td>
-      <td><% if (u.has_pass) { %><span class="badge cloud">可登入</span><% } %>
+      <td><% if (u.bound) { %><span class="badge cloud">已綁定 M365</span>
+        <form method="post" action="/admin/sso/unbind" class="inline" data-confirm="解除後下次登入會重新以 Email 對應，確定？">
+          <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="user_id" value="<%= u.user_id %>"><button class="sub">解除綁定</button>
+        </form><% } %>
+        <% if (u.has_pass) { %><span class="badge cloud">有密碼</span><% } %>
         <form method="post" action="/admin/password" class="inline">
           <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="user_id" value="<%= u.user_id %>">
           <input type="password" name="password" minlength="10" required aria-label="<%= u.name %> 的新密碼" autocomplete="new-password"><button class="sub">設定</button>

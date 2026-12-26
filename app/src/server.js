@@ -8,6 +8,7 @@ const parttime = require('./parttime');
 const tasks = require('./tasks');
 const apikey = require('./apikey');
 const perm = require('./perm');
+const sso = require('./sso');
 const { toXlsx } = require('./xlsx');
 const { KEYS, compute, replyText } = require('./fields');
 
@@ -29,12 +30,36 @@ app.use(express.urlencoded({ extended: true, limit: '200kb' }));
 const str = (v) => (typeof v === 'string' ? v : '');
 const secure = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
 
-app.get('/login', (req, res) => res.render('login', { error: '' }));
+const loginPage = (res, error = '') => res.status(error ? 401 : 200).render('login', { error, sso: sso.enabled() });
+const sessionCookie = (token) => `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${secure}`;
+app.get('/login', (req, res) => loginPage(res));
 app.post('/login', (req, res) => {
   const token = auth.login(str(req.body.user_id).trim(), str(req.body.password));
-  if (!token) return res.status(401).render('login', { error: '帳號或密碼錯誤（連錯 5 次需等 15 分鐘）' });
-  res.set('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${secure}`);
+  if (!token) return loginPage(res, '帳號或密碼錯誤（連錯 5 次需等 15 分鐘）');
+  res.set('Set-Cookie', sessionCookie(token));
   res.redirect('/');
+});
+
+// Microsoft 365 登入
+const flowCookie = (value, age) => `sso=${value}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=${age}${secure}`;
+const ssoError = (res, e) => {
+  if (!e.expose) console.error('sso failed:', e.code || e.message, e.cause?.error || e.error || '');
+  loginPage(res, e.expose ? e.message : 'Microsoft 365 登入失敗，請再試一次或聯絡管理員');
+};
+app.get('/auth/login', async (req, res) => {
+  try {
+    const { id, url } = await sso.begin();
+    res.set('Set-Cookie', flowCookie(id, 600));
+    res.redirect(url);
+  } catch (e) { ssoError(res, e); }
+});
+app.get('/auth/callback', async (req, res) => {
+  try {
+    const id = /(?:^|;\s*)sso=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
+    const userId = await sso.complete(id, req.originalUrl);
+    res.set('Set-Cookie', [sessionCookie(auth.start(userId)), flowCookie('', 0)]);
+    res.redirect('/');
+  } catch (e) { ssoError(res, e); }
 });
 
 // 系統對系統的 API 用 token 驗證，需放在登入檢查之前
@@ -255,15 +280,40 @@ const syncView = (res, message = '') => res.render('sync', {
   message, customers: db.prepare('SELECT count(*) n FROM customers').get().n, synced: get('cust_synced'),
 });
 app.get('/sync', need('syncData'), (req, res) => syncView(res));
+// 密鑰不送回畫面
+const ssoInfo = () => {
+  const cfg = sso.config();
+  return cfg ? { on: true, url: cfg.url, tenant: cfg.tenant, clientId: cfg.clientId, redirect: sso.redirectUri(cfg.url) } : { on: false };
+};
 const adminView = (res, message = '', newKey = '') => {
   const part = parttime.partTimeIds();
   res.render('admin', {
-    message, newKey, apiKey: apikey.info(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
-    users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass FROM users WHERE enabled=1 ORDER BY name').all()
+    message, newKey, apiKey: apikey.info(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass,sso_oid IS NOT NULL bound FROM users WHERE enabled=1 ORDER BY name').all()
       .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
   });
 };
 app.get('/admin', (req, res) => adminView(res));
+app.post('/admin/sso', async (req, res) => {
+  const before = get('sso');
+  try {
+    sso.save(req.body);
+    await sso.discover(sso.config()); // 確認租戶存在；密鑰要實際登入才驗得到
+    adminView(res, '已儲存。請用無痕視窗測試 Microsoft 365 登入');
+  } catch (e) {
+    if (before) set('sso', before); else sso.disable();
+    if (!e.expose) console.error('sso setup failed:', e.message);
+    adminView(res, e.expose ? e.message : '連不上這個租戶，請確認租戶 ID；設定未變更');
+  }
+});
+app.post('/admin/sso/disable', (req, res) => {
+  sso.disable();
+  adminView(res, '已停用 Microsoft 365 登入');
+});
+app.post('/admin/sso/unbind', (req, res) => {
+  sso.unbind(str(req.body.user_id));
+  adminView(res, '已解除綁定');
+});
 app.post('/admin/perms', (req, res) => {
   const picked = req.body.p || {};
   // 沒勾的核取方塊不會送出，需補成 false

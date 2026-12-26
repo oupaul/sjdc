@@ -4,7 +4,7 @@
 從外勤筋斗雲（三商電腦 MDS）拉取考勤與維護紀錄單、填寫紀錄單、供績效系統取用任務資料的內部系統。程式在 `app/`。
 
 ## 技術棧
-Node.js 22（`node:sqlite`）、Express + EJS，套件只有這兩個且版本固定。xlsx 由 `app/src/xlsx.js` 產生，不引入 exceljs（當時 npm audit 有 high）。
+Node.js 22（`node:sqlite`）、Express + EJS、`openid-client`（M365 登入），版本固定。xlsx 由 `app/src/xlsx.js` 產生，不引入 exceljs（當時 npm audit 有 high）。
 
 ## 常用指令
 - 測試：Mac 上不裝套件（專案在 Dropbox）。把 `app/` 複製到暫存目錄後 `npm ci --ignore-scripts && npm test`。
