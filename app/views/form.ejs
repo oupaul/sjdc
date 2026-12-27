@@ -39,6 +39,7 @@
       <input type="hidden" name="part_no" value="<%= p.partNumber %>"><input type="hidden" name="part_cat" value="<%= p.category %>">
       <input name="part_qty" value="<%= p.qty %>" placeholder="數量" aria-label="數量" inputmode="numeric">
       <input name="part_note" value="<%= p.note %>" placeholder="備註" aria-label="零件備註">
+      <button type="button" class="sub part-remove">移除</button>
       <p class="hint part-info" aria-live="polite"><% if (p.partNumber) { %>料號 <%= p.partNumber %><% } %></p>
       <div class="suggest" hidden></div>
     </div>

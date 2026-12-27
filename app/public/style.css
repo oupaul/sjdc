@@ -35,7 +35,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 .filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .wide{grid-column:span 2}.full{grid-column:1/-1}
-.part{display:grid;grid-template-columns:2fr 1fr 2fr;gap:8px;margin-bottom:8px}
+.part{display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:8px;margin-bottom:8px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border);white-space:nowrap}
@@ -66,6 +66,7 @@ tr.rest td{background:var(--bg);color:var(--text2)}
 .part .suggest{max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:5px;padding:4px}
 .part .suggest button{display:block;width:100%;text-align:left;margin:2px 0}
 .part .part-info:empty{display:none}
+.part .part-info,.part .suggest{grid-column:1/-1}
 dialog{width:min(760px,95vw);max-height:88vh;border:1px solid var(--border);border-radius:10px;padding:16px;color:var(--text)}
 dialog::backdrop{background:rgba(30,41,59,.4)}
 #pick-list{max-height:45vh;overflow-y:auto}

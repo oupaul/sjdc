@@ -65,6 +65,16 @@ if (sheet) (() => {
     rows.appendChild(copy);
   });
 
+  // 移除零件列；只剩一列時清空內容，保留可填寫的空白列
+  document.getElementById('parts').addEventListener('click', (e) => {
+    if (!e.target.classList.contains('part-remove')) return;
+    const row = e.target.closest('.part');
+    if (row.parentElement.children.length > 1) return row.remove();
+    row.querySelectorAll('input').forEach((i) => { i.value = ''; });
+    row.querySelector('.part-info').textContent = '';
+    row.querySelector('.suggest').hidden = true;
+  });
+
   // 零件：直接打字搜尋，或開啟清單依分類挑選。清單整批抓一次，在瀏覽器端篩選
   const parts = document.getElementById('parts');
   if (!('stock' in parts.dataset)) return;
