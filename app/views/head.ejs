@@ -26,4 +26,5 @@
   </div>
 </aside>
 <% } %>
-<main>
+<% /* 清單類頁面用整個畫面寬度；填寫與閱讀頁維持窄版 */ %>
+<main<% if (user && ['/', '/review', '/stock-tasks', '/attendance', '/parttime', '/tasks', '/audit'].includes(path)) { %> class="wide-page"<% } %>>
