@@ -20,7 +20,7 @@
 </div>
 <div class="card">
   <h2>庫存系統</h2>
-  <p class="hint">填紀錄單時查詢零件（唯讀，不扣庫存）。金鑰在庫存系統「系統整合（API）」產生，權限只需勾 stock。<%= inv ? '目前已啟用。' : '目前未啟用。' %></p>
+  <p class="hint">填紀錄單時查詢零件。金鑰在庫存系統「系統整合（API）」產生：勾 stock 可查零件；加勾 requests，待出庫／退回項目會自動送到庫存系統等人確認（改過權限後請在這裡再按一次儲存）。<%= inv ? `目前已啟用查詢；自動送申請：${inv.requests ? '已啟用' : '未啟用'}。` : '目前未啟用。' %></p>
   <% if (inv && inv.expires) { %><p class="<%= inv.soon ? 'error' : 'hint' %>">金鑰到期日 <%= inv.expires %><%= inv.soon ? '（即將到期或已過期，請到庫存系統重新產生）' : '' %></p><% } %>
   <form method="post" action="/admin/inventory">
     <input type="hidden" name="_csrf" value="<%= csrf %>">

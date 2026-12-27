@@ -1,4 +1,4 @@
-// 庫存系統的唯讀整合 API：零件欄邊打邊搜。金鑰只留在伺服器，瀏覽器不直接連庫存系統
+// 庫存系統的整合 API：查零件，以及送出入庫申請（扣帳在庫存系統由人確認）。金鑰只留在伺服器，瀏覽器不直接連庫存系統
 const { db, get, set } = require('./db');
 
 const fail = (message) => Object.assign(new Error(message), { expose: true });
@@ -11,18 +11,20 @@ const MESSAGES = {
   scope_not_allowed: '金鑰沒有「庫存（stock）」權限', integration_disabled: '庫存系統沒有啟用中的金鑰', rate_limited: '查詢太頻繁，請稍後再試',
 };
 
-async function request({ url, key }, path) {
+// 給 body 時用 POST。錯誤的 code 是庫存系統回的代碼
+async function request({ url, key }, path, data) {
   let res, body;
   try {
     res = await fetch(`${url}/api/integrations/v1${path}`, {
-      headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.timeout(8000),
+      method: data ? 'POST' : 'GET', body: data && JSON.stringify(data),
+      headers: { Authorization: `Bearer ${key}`, ...(data && { 'Content-Type': 'application/json' }) }, redirect: 'error', signal: AbortSignal.timeout(8000),
     });
     body = await res.json();
   } catch (e) {
     console.error('inventory request failed:', e.cause?.code || e.message);
     throw fail('連不到庫存系統，請確認網址與服務狀態');
   }
-  if (!res.ok || !body?.ok) throw fail(MESSAGES[body?.error] || `庫存系統回應異常（${res.status}）`);
+  if (!res.ok || !body?.ok) throw Object.assign(fail(MESSAGES[body?.error] || `庫存系統回應異常（${res.status}）`), { code: body?.error });
   return body;
 }
 
@@ -38,7 +40,8 @@ async function save({ url, key }) {
   if (!/^[\x21-\x7e]{16,200}$/.test(next.key)) throw fail('請貼上庫存系統產生的金鑰');
   const ping = await request(next, '/ping');
   if (Array.isArray(ping.scopes) && !ping.scopes.includes('stock')) throw fail(MESSAGES.scope_not_allowed);
-  set('inventory', JSON.stringify({ ...next, expires: String(ping.keyExpiresAt || '').slice(0, 10) }));
+  const requests = Array.isArray(ping.scopes) && ping.scopes.includes('requests');
+  set('inventory', JSON.stringify({ ...next, requests, expires: String(ping.keyExpiresAt || '').slice(0, 10) }));
   cached = null;
 }
 
@@ -51,7 +54,7 @@ function remove() {
 function info() {
   const c = config();
   if (!c) return null;
-  return { url: c.url, expires: c.expires, soon: Boolean(c.expires) && Date.parse(c.expires) - Date.now() < 14 * 86400000 };
+  return { url: c.url, requests: Boolean(c.requests), expires: c.expires, soon: Boolean(c.expires) && Date.parse(c.expires) - Date.now() < 14 * 86400000 };
 }
 
 // 整批抓回啟用中的料件，分類與關鍵字在瀏覽器端篩選（庫存 API 搜不到規格欄）。
@@ -81,4 +84,4 @@ async function load(c) {
   return all;
 }
 
-module.exports = { save, remove, info, catalog, config };
+module.exports = { save, remove, info, catalog, config, request };

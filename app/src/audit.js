@@ -10,7 +10,7 @@ const ACTIONS = {
   '/logout': '登出', '/save': '儲存草稿',
   '/records/:id/submit': '送審', '/records/:id/withdraw': '撤回送審', '/records/:id/push': '送到筋斗雲',
   '/records/:id/reject': '退回', '/records/:id/push-reset': '重新開放送出', '/records/:id/logged': '人工標記', '/records/:id/delete': '刪除草稿',
-  '/stock-tasks/:id/done': '出庫確認', '/stock-tasks/:id/return': '登記退回', '/stock-tasks/:id/cancel': '取消退回登記',
+  '/stock-tasks/:id/done': '出庫確認', '/stock-tasks/:id/return': '登記退回', '/stock-tasks/:id/resend': '重新送庫存申請', '/stock-tasks/:id/cancel': '取消退回登記',
   '/admin/sso': 'M365 登入設定', '/admin/sso/cert': '產生 M365 憑證', '/admin/sso/disable': '停用 M365 登入', '/admin/sso/unbind': '解除 M365 綁定',
   '/admin/perms': '修改角色權限', '/admin/role': '變更人員角色', '/admin/password': '設定密碼',
   '/admin/mail': 'Email 通知設定', '/admin/mail/test': '寄測試信',

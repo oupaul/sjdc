@@ -1,7 +1,7 @@
 <%- include('head') %>
 <h1>待出庫／退回</h1>
 <% if (error) { %><p class="notice" role="alert"><%= error %></p><% } %>
-<p class="hint">請先到庫存系統完成出庫、借測或退回入庫，再按「已處理」。這裡只做追蹤，不會改庫存數量。<%= all ? '目前顯示所有人的項目。' : '目前顯示你的項目。' %></p>
+<p class="hint"><% if (auto) { %>項目會自動送到庫存系統，請到庫存系統的「待確認申請」處理，完成後這裡自動更新。<% } else { %>請先到庫存系統完成出庫、借測或退回入庫，再按「已處理」。這裡只做追蹤，不會改庫存數量。<% } %><%= all ? '目前顯示所有人的項目。' : '目前顯示你的項目。' %></p>
 <p class="actions"><a class="btn sub" href="/stock-tasks"<% if (!done) { %> aria-current="page"<% } %>>待處理</a><a class="btn sub" href="/stock-tasks?done=1"<% if (done) { %> aria-current="page"<% } %>>已處理</a></p>
 <div class="card scroll">
 <table>
@@ -26,10 +26,18 @@
         </form>
       </details>
       <% } %>
+      <% if (!done && t.remote === 'pending') { %><p class="hint">已送庫存系統，等待確認</p><% } %>
+      <% if (!done && t.remote === 'rejected') { %>
+      <p class="error">庫存系統駁回：<%= t.remote_note %></p>
+      <form method="post" action="/stock-tasks/<%= t.id %>/resend"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">重新送出</button></form>
+      <% } %>
+      <% if (!done && !t.remote && auto && t.remote_note) { %><p class="error">傳送失敗：<%= t.remote_note %>（會自動重試）</p><% } %>
+      <% if (t.remote !== 'done' && t.remote !== 'pending') { %>
       <form method="post" action="/stock-tasks/<%= t.id %>/done">
         <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="done" value="<%= done ? '0' : '1' %>">
         <button class="sub"><%= done ? '改回待處理' : '已處理' %></button>
       </form>
+      <% } %>
       <% if (!done && t.parent_id) { %>
       <form method="post" action="/stock-tasks/<%= t.id %>/cancel" data-confirm="取消這筆退回登記？">
         <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">取消登記</button>

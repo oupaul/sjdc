@@ -18,6 +18,7 @@ const mail = require('./mail');
 const notify = require('./notify');
 const audit = require('./audit');
 const parts = require('./parts');
+const stocksync = require('./stocksync');
 
 const app = express();
 app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.confirmed ? '已確認' : r.logged ? '人工標記' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
@@ -179,11 +180,12 @@ app.get('/records/:id', (req, res) => {
     client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
 });
 
-app.get('/stock-tasks', (req, res) => {
+app.get('/stock-tasks', async (req, res) => {
   parts.refresh(); // 同步任務後才確認的草稿在這裡補列
+  await stocksync.sync();
   const done = req.query.done === '1', all = req.user.perm.stockAll;
   res.locals.stockPending = parts.pending(req.user.user_id, all);
-  res.render('stock', { rows: parts.list(req.user.user_id, all, done), done, all, labels: parts.LABELS, reasons: parts.REASONS, error: str(req.query.error) });
+  res.render('stock', { rows: parts.list(req.user.user_id, all, done), done, all, auto: Boolean(inventory.config()?.requests), labels: parts.LABELS, reasons: parts.REASONS, error: str(req.query.error) });
 });
 // 只能動自己的項目；有「出庫確認（全部）」可動全部
 function stockAction(name, run) {
@@ -193,6 +195,7 @@ function stockAction(name, run) {
     res.locals.auditNote = `${t.job_no} ${t.part_no} ${t.name} x ${t.qty}`;
     try {
       res.redirect(run(req, t, (text) => { res.locals.auditNote += text; }));
+      stocksync.sync();
     } catch (e) {
       if (!e.expose) throw e;
       res.redirect(`/stock-tasks?${new URLSearchParams({ done: t.done ? '1' : '', error: e.message })}`);
@@ -212,6 +215,7 @@ stockAction('return', (req, t, note) => {
   return '/stock-tasks';
 });
 stockAction('cancel', (req, t) => { parts.cancel(t, req.user.name); return '/stock-tasks'; });
+stockAction('resend', (req, t) => { parts.resend(t, req.user.name); return '/stock-tasks'; });
 
 app.get('/audit', (req, res) => {
   if (req.user.perm.role !== 'admin') return deny(res);
@@ -275,6 +279,7 @@ action('push', 'review', async (req, r) => {
     throw e;
   }
   parts.refresh();
+  stocksync.sync();
   notify.send(owners(req, r), `${label(r)} 已核准並送到筋斗雲，請到 App 確認、簽名後送出`, `/records/${r.id}`);
 });
 action('reject', 'review', (req, r) => {
@@ -289,6 +294,7 @@ action('logged', 'create', (req, r) => {
   if (req.body.logged !== '1') {
     update('logged=NULL, cloud_no=NULL, logged_by=NULL, confirmed=NULL', r.id);
     parts.refresh();
+    stocksync.sync();
     return;
   }
   const no = str(req.body.cloud_no).trim();
@@ -298,6 +304,7 @@ action('logged', 'create', (req, r) => {
   const found = db.prepare("SELECT 1 FROM records WHERE source='cloud' AND job_id=? AND cust_name=?").get(no, r.cust_name);
   update('logged=?, cloud_no=?, logged_by=?, confirmed=?', stamp, no, req.user.name, found ? stamp : null, r.id);
   parts.refresh();
+  stocksync.sync();
 });
 action('delete', 'create', (req, r) => {
   db.prepare('DELETE FROM records WHERE id=?').run(r.id);
@@ -733,6 +740,7 @@ app.post('/admin/password', (req, res) => {
 
 if (require.main === module) {
   parts.refresh();
+  setInterval(() => { parts.refresh(); stocksync.sync(); }, 5 * 60000).unref();
   notify.checkExpiry();
   setInterval(notify.checkExpiry, 12 * 3600000).unref();
   app.listen(Number(process.env.PORT) || 3080, process.env.HOST || '127.0.0.1');

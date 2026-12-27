@@ -15,7 +15,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS stock_tasks(
 db.exec(`CREATE TABLE IF NOT EXISTS stock_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER, record_id INTEGER, at TEXT, action TEXT, by_name TEXT)`);
 // parent_id：退回項目對應的原出庫／借測項目；cancelled：撤下或取消的時間
-for (const name of ['parent_id INTEGER', 'reason TEXT', 'cancelled TEXT']) {
+// ext_id／remote／remote_note：送到庫存系統的申請代號、狀態、駁回原因或傳送錯誤（見 stocksync）
+for (const name of ['parent_id INTEGER', 'reason TEXT', 'cancelled TEXT', 'ext_id TEXT', 'remote TEXT', 'remote_note TEXT']) {
   if (!db.prepare('PRAGMA table_info(stock_tasks)').all().some((c) => c.name === name.split(' ')[0])) db.exec(`ALTER TABLE stock_tasks ADD COLUMN ${name}`);
 }
 // parts_listed：這張草稿的料件已列入清單。功能上線前就送出或標記的不補列
@@ -74,6 +75,8 @@ const find = (id) => db.prepare('SELECT * FROM stock_tasks WHERE id=?').get(id);
 function mark(t, done, by) {
   if (t.cancelled) throw fail('這個項目已經取消');
   if (Boolean(t.done) === done) return;
+  if (t.remote === 'pending') throw fail('已送到庫存系統，請在那邊確認；不需要出庫的話請在庫存系統駁回');
+  if (t.remote === 'done') throw fail('這筆是庫存系統確認的，要更正請到庫存系統作廢該筆記錄');
   if (!done && !t.parent_id && returnable(t) < amount(t.qty)) throw fail('這個項目已有退回登記，不能改回待處理');
   db.prepare('UPDATE stock_tasks SET done=?, done_by=? WHERE id=?').run(done ? now() : null, done ? by : null, t.id);
   log(t, done ? DONE[t.op] : '改回待處理', by);
@@ -87,6 +90,13 @@ function requestReturn(t, { qty, reason, note }, by) {
   if (!REASONS.includes(reason)) throw fail('請選擇退回原因');
   const op = t.op === 'loan' ? 'back' : 'return';
   add({ ...t, qty: String(n), op, parent_id: t.id, reason: [reason, note.trim().slice(0, 100)].filter(Boolean).join('：') }, `登記${LABELS[op]}（${reason}）`, by);
+}
+
+// 被庫存系統駁回的，清掉申請代號後重送
+function resend(t, by) {
+  if (t.remote !== 'rejected' || t.done || t.cancelled) throw fail('只有被駁回的項目可以重新送出');
+  db.prepare('UPDATE stock_tasks SET ext_id=NULL, remote=NULL, remote_note=NULL WHERE id=?').run(t.id);
+  log(t, '重新送出', by);
 }
 
 // 只有還沒處理的退回登記可以取消
@@ -105,4 +115,4 @@ const pending = (userId, all) => db.prepare('SELECT count(*) n FROM stock_tasks 
 const history = (recordId) => db.prepare(`SELECT e.at, e.action, e.by_name, t.part_no, t.name, t.reason FROM stock_events e
   JOIN stock_tasks t ON t.id=e.task_id WHERE e.record_id=? ORDER BY e.id`).all(recordId);
 
-module.exports = { OPS, REASONS, LABELS, refresh, list, pending, find, mark, requestReturn, cancel, history };
+module.exports = { OPS, REASONS, LABELS, refresh, list, pending, find, mark, requestReturn, resend, cancel, history, log };
