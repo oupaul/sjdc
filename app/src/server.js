@@ -31,6 +31,8 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store',
   });
   res.locals.user = null;
+  // 外觀：使用者選過淺色或深色才有 cookie，否則跟隨裝置設定
+  res.locals.theme = /(?:^|;\s*)theme=(light|dark)/.exec(req.headers.cookie || '')?.[1] || '';
   res.locals.tabTitle = site.title();
   res.locals.tabIcon = site.icon()?.v;
   next();
@@ -216,6 +218,8 @@ stockAction('return', (req, t, note) => {
 });
 stockAction('cancel', (req, t) => { parts.cancel(t, req.user.name); return '/stock-tasks'; });
 stockAction('resend', (req, t) => { parts.resend(t, req.user.name); return '/stock-tasks'; });
+
+app.get('/help', (req, res) => res.render('help', { perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES }));
 
 app.get('/audit', (req, res) => {
   if (req.user.perm.role !== 'admin') return deny(res);

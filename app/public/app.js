@@ -242,3 +242,9 @@ if (sheet) (() => {
   $('pick-stock').addEventListener('change', render);
   $('pick-close').addEventListener('click', () => picker.close());
 })();
+
+document.querySelector('[data-theme-select]')?.addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+  document.cookie = `theme=${v};path=/;max-age=${v ? 31536000 : 0};samesite=lax`;
+});

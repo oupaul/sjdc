@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head>
+<html lang="zh-Hant"<% if (theme) { %> data-theme="<%= theme %>"<% } %>><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= tabTitle %></title>
 <% if (tabIcon) { %><link rel="icon" href="/site-icon?v=<%= tabIcon %>"><% } %><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
@@ -10,6 +10,7 @@
     ['紀錄', [['/notifications', unread ? `通知（${unread}）` : '通知', true], ['/?src=rejected', `被退回（${rejectedCount}）`, rejectedCount > 0 && open(can.records)], ['/', '紀錄查詢', open(can.records)], ['/new', '新增紀錄單', can.create], ['/review', pending ? `待審核（${pending}）` : '待審核', can.review], ['/stock-tasks', stockPending ? `待出庫／退回（${stockPending}）` : '待出庫／退回', true]]],
     ['出勤', [['/attendance', '考勤', open(can.attendance)], ['/parttime', '兼職工時', open(can.parttime)]]],
     ['管理', [['/tasks', '績效匯出', can.tasks], ['/sync', '同步資料', can.syncData], ['/admin', '系統設定', can.role === 'admin'], ['/audit', '操作紀錄', can.role === 'admin']]],
+    ['說明', [['/help', '使用說明', true]]],
   ];
   const here = (href) => href === '/' ? path === '/' || path.startsWith('/records') : path.startsWith(href) || (href === '/sync' && path.startsWith('/admin/sync/') && /(jobs|customers)$/.test(path)); %>
 <aside class="side" data-notify="<%= user.user_id %>">
@@ -22,6 +23,7 @@
       <% } %>
     </nav>
     <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label class="theme">外觀<select data-theme-select><% for (const [v, text] of [['', '跟隨裝置'], ['light', '淺色'], ['dark', '深色']]) { %><option value="<%= v %>" <%= theme === v ? 'selected' : '' %>><%= text %></option><% } %></select></label>
       <p><%= user.name %><span class="hint">　<%= roles[can.role] %></span></p><button class="sub">登出</button></form>
   </div>
 </aside>
