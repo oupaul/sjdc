@@ -131,6 +131,7 @@ if (sheet) (() => {
     const copy = rows.lastElementChild.cloneNode(true);
     copy.querySelectorAll('input').forEach((i) => { i.value = ''; });
     copy.querySelector('.part-info').textContent = '';
+    copy.querySelector('select').value = 'out';
     copy.querySelector('.suggest').replaceChildren();
     copy.querySelector('.suggest').hidden = true;
     rows.appendChild(copy);
@@ -142,6 +143,7 @@ if (sheet) (() => {
     const row = e.target.closest('.part');
     if (row.parentElement.children.length > 1) return row.remove();
     row.querySelectorAll('input').forEach((i) => { i.value = ''; });
+    row.querySelector('select').value = 'out';
     row.querySelector('.part-info').textContent = '';
     row.querySelector('.suggest').hidden = true;
   });

@@ -75,12 +75,21 @@
   row('地址', d.address), row('工作類別', d.category), row('工作內容', d.work), row('需求說明', d.need),
   row('開始', [d.start_date, d.start_time].join(' ')), row('完成', [d.end_date, d.end_time].join(' ')),
   row('總工時', d.hours), row('處理說明', d.handling), row('備註說明', d.note),
-  row('零件更換', (d.parts || []).map((p) => `${p.name}${p.partNumber ? `（料號 ${p.partNumber}）` : ''} x ${p.qty || 1} ${p.note}`).join('\n')),
+  row('零件更換', (d.parts || []).map((p) => `${p.name}${p.partNumber ? `（料號 ${p.partNumber}）` : ''} x ${p.qty || 1} ${p.note}${p.op && p.op !== 'out' ? `［${ops[p.op]}］` : ''}`).join('\n')),
   row('總金額(含稅)', d.total), ...(d.extra || []).map((e) => row(e.name, e.values.join('、')))]) { %>
   <dt><%= f.label %></dt><dd><%= f.value %></dd>
 <% } %>
 </dl>
 </div>
+<% if (history.length) { %>
+<h2>料件庫存軌跡</h2>
+<div class="card scroll">
+<table>
+  <tr><th>時間</th><th>動作</th><th>料號</th><th>品名</th><th>人員</th></tr>
+  <% for (const h of history) { %><tr><td><%= h.at %></td><td><%= h.action %></td><td><%= h.part_no %></td><td><%= h.name %></td><td><%= h.by_name %></td></tr><% } %>
+</table>
+</div>
+<% } %>
 <h2>回覆文字</h2>
 <div class="replies">
 <% for (const t of [{ id: 'client', title: '客戶版（不含備註、金額）', text: client }, { id: 'internal', title: '內部版（完整）', text: internal }]) { %>

@@ -1,0 +1,44 @@
+<%- include('head') %>
+<h1>待出庫／退回</h1>
+<% if (error) { %><p class="notice" role="alert"><%= error %></p><% } %>
+<p class="hint">請先到庫存系統完成出庫、借測或退回入庫，再按「已處理」。這裡只做追蹤，不會改庫存數量。<%= all ? '目前顯示所有人的項目。' : '目前顯示你的項目。' %></p>
+<p class="actions"><a class="btn sub" href="/stock-tasks"<% if (!done) { %> aria-current="page"<% } %>>待處理</a><a class="btn sub" href="/stock-tasks?done=1"<% if (done) { %> aria-current="page"<% } %>>已處理</a></p>
+<div class="card scroll">
+<table>
+  <tr><th>作業</th><th>料號</th><th>品名</th><th>數量</th><th>叫修編號</th><th>客戶</th><th>工程人員</th><th><%= done ? '處理紀錄' : '' %></th></tr>
+  <% for (const t of rows) { %>
+  <tr>
+    <td><%= labels[t.op] %><% if (t.reason) { %><p class="hint"><%= t.reason %></p><% } %><% if (!done && (t.reason || '').startsWith('壞品')) { %><p class="error">入庫後請標報廢或送修</p><% } %></td>
+    <td><% if (t.part_no) { %><%= t.part_no %><% } else { %><span class="error">請確認料號</span><% } %></td>
+    <td><%= t.name %></td><td><%= t.qty %></td>
+    <td><% if (t.exists_) { %><a href="/records/<%= t.record_id %>"><%= t.job_no %></a><% } else { %><%= t.job_no %><span class="hint">（草稿已刪）</span><% } %></td>
+    <td><%= t.cust_name %></td><td><%= t.engineer || t.user_id %></td>
+    <td>
+      <% if (done) { %><p class="hint"><%= t.done_by %>　<%= t.done %></p><% } %>
+      <% if (done && t.left > 0) { %>
+      <details><summary><%= t.op === 'loan' ? '登記歸還' : '登記退回' %></summary>
+        <form method="post" action="/stock-tasks/<%= t.id %>/return">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <label>數量<input type="number" name="qty" min="1" max="<%= t.left %>" value="<%= t.left %>" required></label>
+          <label>原因<select name="reason" required><% for (const x of reasons) { %><option <%= t.op === 'loan' && x === '借測收回' ? 'selected' : '' %>><%= x %></option><% } %></select></label>
+          <label>說明<input name="note" maxlength="100"></label>
+          <button class="sub">送出登記</button>
+        </form>
+      </details>
+      <% } %>
+      <form method="post" action="/stock-tasks/<%= t.id %>/done">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="done" value="<%= done ? '0' : '1' %>">
+        <button class="sub"><%= done ? '改回待處理' : '已處理' %></button>
+      </form>
+      <% if (!done && t.parent_id) { %>
+      <form method="post" action="/stock-tasks/<%= t.id %>/cancel" data-confirm="取消這筆退回登記？">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">取消登記</button>
+      </form>
+      <% } %>
+    </td>
+  </tr>
+  <% } %>
+  <% if (!rows.length) { %><tr><td colspan="8" class="empty"><%= done ? '還沒有處理過的項目' : '目前沒有待處理的料件' %></td></tr><% } %>
+</table>
+</div>
+<%- include('foot') %>
