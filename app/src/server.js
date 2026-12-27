@@ -13,6 +13,7 @@ const { toXlsx } = require('./xlsx');
 const { KEYS, compute, replyText } = require('./fields');
 const push = require('./push');
 const site = require('./site');
+const inventory = require('./inventory');
 
 const app = express();
 app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
@@ -207,7 +208,7 @@ action('delete', 'create', (req, r) => {
 function formView(req, res, record, error = '') {
   const customers = db.prepare('SELECT * FROM customers WHERE enabled=1 ORDER BY name').all()
     .map((c) => ({ id: c.cust_id, name: c.name, ...JSON.parse(c.json) }));
-  res.render('form', { record, customers, options: JSON.parse(get('options') || '{}'), error });
+  res.render('form', { record, stock: Boolean(inventory.config()), customers, options: JSON.parse(get('options') || '{}'), error });
 }
 
 app.get('/new', need('create'), (req, res) => {
@@ -216,6 +217,16 @@ app.get('/new', need('create'), (req, res) => {
   const data = copy ? { ...copy.data, job_no: '', extra: undefined } : { call_date: today, start_date: today, end_date: today };
   data.engineer = req.user.name;
   formView(req, res, { id: '', data });
+});
+
+// 零件欄的庫存搜尋（由伺服器代查）
+app.get('/parts/search', need('create'), async (req, res) => {
+  try {
+    res.json({ items: await inventory.search(str(req.query.q)) });
+  } catch (e) {
+    if (!e.expose) console.error('parts search failed:', e.message);
+    res.status(502).json({ error: e.expose ? e.message : '庫存查詢失敗' });
+  }
 });
 
 app.get('/records/:id/edit', need('create'), (req, res) => {
@@ -228,8 +239,8 @@ app.post('/save', need('create'), (req, res) => {
   const b = req.body;
   const data = Object.fromEntries(KEYS.map((k) => [k, str(b[k]).replace(/\r\n/g, '\n').trim()]));
   const list = (v) => (Array.isArray(v) ? v : [v]).map(str);
-  const [names, qtys, notes] = [list(b.part_name), list(b.part_qty), list(b.part_note)];
-  data.parts = names.map((name, i) => ({ name, qty: qtys[i] || '', note: notes[i] || '' }))
+  const [names, qtys, notes, numbers, categories] = [b.part_name, b.part_qty, b.part_note, b.part_no, b.part_cat].map(list);
+  data.parts = names.map((name, i) => ({ name, qty: qtys[i] || '', note: notes[i] || '', partNumber: numbers[i] || '', category: categories[i] || '' }))
     .filter((p) => p.name || p.qty || p.note);
   Object.assign(data, compute(data));
   data.calc_hours = data.hours;
@@ -380,7 +391,7 @@ const ssoInfo = () => {
 const adminView = (res, message = '', newKey = '') => {
   const part = parttime.partTimeIds();
   res.render('admin', {
-    message, newKey, apiKey: apikey.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    message, newKey, apiKey: apikey.info(), inv: inventory.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
     users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass,sso_oid IS NOT NULL bound FROM users WHERE enabled=1 ORDER BY name').all()
       .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
   });
@@ -436,6 +447,20 @@ app.post('/admin/role', (req, res) => {
   if (id === req.user.user_id) return adminView(res, '不能變更自己的角色');
   db.prepare('UPDATE users SET role=? WHERE user_id=?').run(role, id);
   adminView(res, '已更新角色');
+});
+app.post('/admin/inventory', async (req, res) => {
+  try {
+    const saved = inventory.config();
+    await inventory.save({ url: str(req.body.url) || saved?.url || '', key: str(req.body.key) });
+  } catch (e) {
+    if (!e.expose) console.error('inventory save failed:', e.message);
+    return adminView(res, `庫存系統：${e.expose ? e.message : '儲存失敗'}`);
+  }
+  adminView(res, '庫存系統連線成功，已儲存');
+});
+app.post('/admin/inventory/disable', (req, res) => {
+  inventory.remove();
+  adminView(res, '已停用庫存查詢');
 });
 app.post('/admin/site', (req, res) => {
   try {

@@ -7,7 +7,7 @@ const { FORM_ID, ITEMS } = require('./fields');
 
 const fail = (message) => Object.assign(new Error(message), { expose: true });
 const now = () => new Date().toLocaleString('sv-SE');
-const PART_ITEMS = { name: 'item_33', qty: 'item_34', note: 'section_1@ext_item_8' };
+const PART_ITEMS = { name: 'item_33', qty: 'item_34', category: 'item_38', note: 'section_1@ext_item_8' };
 
 function buildJob(record) {
   const d = record.data;

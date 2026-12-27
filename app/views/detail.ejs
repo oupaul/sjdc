@@ -63,7 +63,7 @@
   row('地址', d.address), row('工作類別', d.category), row('工作內容', d.work), row('需求說明', d.need),
   row('開始', [d.start_date, d.start_time].join(' ')), row('完成', [d.end_date, d.end_time].join(' ')),
   row('總工時', d.hours), row('處理說明', d.handling), row('備註說明', d.note),
-  row('零件更換', (d.parts || []).map((p) => `${p.name} x ${p.qty || 1} ${p.note}`).join('\n')),
+  row('零件更換', (d.parts || []).map((p) => `${p.name}${p.partNumber ? `（料號 ${p.partNumber}）` : ''} x ${p.qty || 1} ${p.note}`).join('\n')),
   row('總金額(含稅)', d.total), ...(d.extra || []).map((e) => row(e.name, e.values.join('、')))]) { %>
   <dt><%= f.label %></dt><dd><%= f.value %></dd>
 <% } %>

@@ -59,6 +59,50 @@ if (sheet) {
     const rows = document.getElementById('parts');
     const copy = rows.lastElementChild.cloneNode(true);
     copy.querySelectorAll('input').forEach((i) => { i.value = ''; });
+    copy.querySelector('.part-info').textContent = '';
+    copy.querySelector('.suggest').replaceChildren();
+    copy.querySelector('.suggest').hidden = true;
     rows.appendChild(copy);
+  });
+
+  // 零件名稱邊打邊搜庫存
+  const parts = document.getElementById('parts');
+  let timer, latest = 0;
+  const field = (row, name) => row.querySelector(`input[name=${name}]`);
+  const show = (row, nodes) => {
+    const box = row.querySelector('.suggest');
+    box.replaceChildren(...nodes);
+    box.hidden = !nodes.length;
+  };
+  const note = (text) => Object.assign(document.createElement('p'), { className: 'hint', textContent: text });
+  parts.addEventListener('input', (e) => {
+    if (e.target.name !== 'part_name') return;
+    const row = e.target.closest('.part'), q = e.target.value.trim();
+    // 改過名稱就不再是原本選的料件
+    field(row, 'part_no').value = '';
+    field(row, 'part_cat').value = '';
+    row.querySelector('.part-info').textContent = '';
+    clearTimeout(timer);
+    const turn = ++latest;
+    if (!('stock' in parts.dataset) || q.length < 2) return show(row, []);
+    timer = setTimeout(async () => {
+      let data;
+      try { data = await (await fetch(`/parts/search?${new URLSearchParams({ q })}`)).json(); } catch { data = { error: '庫存查詢失敗' }; }
+      if (turn !== latest) return;
+      if (data.error) return show(row, [note(`${data.error}，可直接手動輸入`)]);
+      if (!data.items.length) return show(row, [note('庫存查無符合品項，可直接手動輸入')]);
+      show(row, data.items.map((item) => {
+        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'sub', textContent: `${item.partNumber}　${item.name}　可銷售 ${item.available}${item.unit}` });
+        btn.addEventListener('click', () => {
+          field(row, 'part_name').value = item.name;
+          field(row, 'part_no').value = item.partNumber;
+          field(row, 'part_cat').value = item.category;
+          row.querySelector('.part-info').textContent = `料號 ${item.partNumber}${item.category ? `・${item.category}` : ''}`;
+          if (!field(row, 'part_qty').value) field(row, 'part_qty').value = '1';
+          show(row, []);
+        });
+        return btn;
+      }));
+    }, 400);
   });
 }

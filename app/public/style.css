@@ -63,3 +63,6 @@ button[aria-current]{border-color:var(--accent)}
 .people label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;min-height:44px}
 .people input{width:18px;height:18px;min-height:0;accent-color:var(--text)}
 tr.rest td{background:var(--bg);color:var(--text2)}
+.part .suggest{max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:5px;padding:4px}
+.part .suggest button{display:block;width:100%;text-align:left;margin:2px 0}
+.part .part-info:empty{display:none}
