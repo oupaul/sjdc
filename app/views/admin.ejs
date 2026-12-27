@@ -6,6 +6,18 @@
   <form method="post" action="/admin/sync/options"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">更新下拉選項</button></form>
 </div>
 <div class="card">
+  <h2>瀏覽器分頁</h2>
+  <form method="post" action="/admin/site">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="icon" value="">
+    <label>分頁名稱<input name="title" value="<%= tabTitle %>" maxlength="40" placeholder="維護記錄系統"></label>
+    <label>分頁圖示<input type="file" accept=".png,.ico,image/png,image/x-icon" data-icon></label>
+    <p class="hint">PNG 或 ICO，100 KB 以內，建議正方形。不選檔案代表沿用目前圖示。</p>
+    <% if (tabIcon) { %><p><img src="/site-icon?v=<%= tabIcon %>" alt="目前圖示" width="32" height="32"></p>
+    <label class="check"><input type="checkbox" name="remove" value="1">移除圖示</label><% } %>
+    <div class="actions"><button class="sub">儲存分頁設定</button></div>
+  </form>
+</div>
+<div class="card">
   <h2>Microsoft 365 登入</h2>
   <p class="hint"><% if (sso.on) { %>已啟用。重新導向 URI：<%= sso.redirect %>。一般同仁只能用 Microsoft 365 登入，管理員仍可用密碼。<% } else { %>未啟用。使用憑證驗證，不需要用戶端密鑰。<% } %></p>
   <h3>1. 憑證</h3>

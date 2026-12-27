@@ -17,6 +17,17 @@ document.querySelector('[data-menu]')?.addEventListener('click', (e) => {
   e.currentTarget.setAttribute('aria-expanded', String(open));
 });
 
+// 圖示檔轉成文字欄位一起送出（不需要另外的檔案上傳套件）
+document.querySelector('[data-icon]')?.addEventListener('change', (e) => {
+  const input = e.target, hidden = input.form.elements.namedItem('icon'), file = input.files[0];
+  hidden.value = '';
+  if (!file) return;
+  if (file.size > 100 * 1024) { input.value = ''; window.alert('圖示檔案需在 100 KB 以內'); return; }
+  const reader = new FileReader();
+  reader.onload = () => { hidden.value = reader.result; };
+  reader.readAsDataURL(file);
+});
+
 const sheet = document.querySelector('.sheet');
 if (sheet) {
   const el = (n) => sheet.elements.namedItem(n);

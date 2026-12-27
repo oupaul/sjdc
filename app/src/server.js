@@ -12,6 +12,7 @@ const sso = require('./sso');
 const { toXlsx } = require('./xlsx');
 const { KEYS, compute, replyText } = require('./fields');
 const push = require('./push');
+const site = require('./site');
 
 const app = express();
 app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
@@ -24,7 +25,15 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store',
   });
   res.locals.user = null;
+  res.locals.tabTitle = site.title();
+  res.locals.tabIcon = site.icon()?.v;
   next();
+});
+// 分頁圖示在登入頁就要顯示，不需登入
+app.get('/site-icon', (req, res) => {
+  const icon = site.icon();
+  if (!icon) return res.status(404).end();
+  res.type(icon.type).send(Buffer.from(icon.data, 'base64'));
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(express.urlencoded({ extended: true, limit: '200kb' }));
@@ -427,6 +436,17 @@ app.post('/admin/role', (req, res) => {
   if (id === req.user.user_id) return adminView(res, '不能變更自己的角色');
   db.prepare('UPDATE users SET role=? WHERE user_id=?').run(role, id);
   adminView(res, '已更新角色');
+});
+app.post('/admin/site', (req, res) => {
+  try {
+    site.save({ name: str(req.body.title), dataUrl: str(req.body.icon), remove: req.body.remove === '1' });
+  } catch (e) {
+    if (!e.expose) throw e;
+    return adminView(res, e.message);
+  }
+  res.locals.tabTitle = site.title();
+  res.locals.tabIcon = site.icon()?.v;
+  adminView(res, '已儲存瀏覽器分頁設定');
 });
 app.post('/admin/apikey/generate', (req, res) => adminView(res, '', apikey.generate()));
 app.post('/admin/apikey/ips', (req, res) => {
