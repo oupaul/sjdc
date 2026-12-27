@@ -124,5 +124,6 @@ test('送到筋斗雲：欄位、只送一次、結果不明與自動登錄', as
   assert.strictEqual(state().logged, null);
   store.saveJobs([{ job_id: 'M2612-0001', job_assign_to: [{ user_id: 'me' }], forms_data: [{ form_id: 'F20200925163657', reply_id: 'r1', reply_data: [{ item_field_id: 'item_15', item_value: ['備註'] }] }] }]);
   assert.ok(state().logged);
+  assert.ok(db.prepare('SELECT confirmed FROM records WHERE id=?').get(id).confirmed);
   assert.strictEqual(JSON.parse(db.prepare("SELECT data FROM records WHERE reply_id='r1'").get().data).note, '備註');
 });

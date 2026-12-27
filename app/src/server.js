@@ -16,9 +16,10 @@ const site = require('./site');
 const inventory = require('./inventory');
 const mail = require('./mail');
 const notify = require('./notify');
+const audit = require('./audit');
 
 const app = express();
-app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
+app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.confirmed ? '已確認' : r.logged ? '人工標記' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.disable('x-powered-by');
@@ -49,6 +50,9 @@ const sessionCookie = (token) => `sid=${token}; HttpOnly; SameSite=Lax; Path=/; 
 app.get('/login', (req, res) => loginPage(res));
 app.post('/login', (req, res) => {
   const token = auth.login(str(req.body.user_id).trim(), str(req.body.password));
+  const who = { user_id: str(req.body.user_id).trim() };
+  who.name = db.prepare('SELECT name FROM users WHERE lower(user_id)=?').get(who.user_id.toLowerCase())?.name;
+  audit.write(req, { user: who, action: '密碼登入', ok: Boolean(token) });
   if (!token) return loginPage(res, '帳號或密碼錯誤（連錯 5 次需等 15 分鐘）');
   res.set('Set-Cookie', sessionCookie(token));
   res.redirect('/');
@@ -71,9 +75,13 @@ app.get('/auth/callback', async (req, res) => {
   try {
     const id = /(?:^|;\s*)sso=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
     const userId = await sso.complete(id, req.originalUrl);
+    audit.write(req, { user: db.prepare('SELECT user_id, name FROM users WHERE user_id=?').get(userId), action: 'M365 登入' });
     res.set('Set-Cookie', [sessionCookie(auth.start(userId)), flowCookie('', 0)]);
     res.redirect('/');
-  } catch (e) { ssoError(res, e); }
+  } catch (e) {
+    audit.write(req, { action: 'M365 登入', detail: e.expose ? e.message : '驗證失敗', ok: false });
+    ssoError(res, e);
+  }
 });
 
 // 系統對系統的 API 用 token 驗證，需放在登入檢查之前
@@ -89,6 +97,7 @@ app.use((req, res, next) => {
   res.locals.pending = req.user.perm.review ? db.prepare('SELECT count(*) n FROM records WHERE submitted IS NOT NULL').get().n : 0;
   next();
 });
+app.use(audit.middleware);
 const deny = (res) => res.status(403).send('沒有權限');
 // need('tasks')：勾選項目需開啟、範圍項目不可為「不開放」
 const need = (...keys) => (req, res, next) =>
@@ -109,10 +118,11 @@ function findRecord(req) {
 
 // 紀錄清單的來源篩選；預設不列出已登錄的草稿
 const SOURCES = {
-  '': { label: '全部（不含已登錄）', where: 'logged IS NULL' },
+  '': { label: '全部（不含已確認、人工標記）', where: 'logged IS NULL' },
   cloud: { label: '筋斗雲', where: "source='cloud'" },
   draft: { label: '草稿', where: "source='draft' AND logged IS NULL" },
-  logged: { label: '已登錄', where: 'logged IS NOT NULL' },
+  confirmed: { label: '已確認', where: "source='draft' AND confirmed IS NOT NULL" },
+  manual: { label: '人工標記（未確認）', where: "source='draft' AND logged IS NOT NULL AND confirmed IS NULL" },
   rejected: { label: '被退回（我的）', where: "source='draft' AND rejected IS NOT NULL AND submitted IS NULL AND pushed IS NULL AND logged IS NULL" },
 };
 
@@ -160,8 +170,18 @@ app.get('/records/:id', (req, res) => {
   const r = findRecord(req);
   if (!r) return res.status(404).send('查無紀錄');
   const may = actions(req, r);
-  res.render('detail', { r, may, error: str(req.query.error), similar: may.push ? push.similar(r) : null,
+  // 人工標記的編號若對到別家客戶，提醒是否填錯
+  const mismatch = r.cloud_no && !r.confirmed
+    ? db.prepare("SELECT cust_name FROM records WHERE source='cloud' AND job_id=? AND cust_name<>?").get(r.cloud_no, r.cust_name)?.cust_name : '';
+  res.render('detail', { r, may, mismatch, error: str(req.query.error), similar: may.push ? push.similar(r) : null,
     client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+});
+
+app.get('/audit', (req, res) => {
+  if (req.user.perm.role !== 'admin') return deny(res);
+  const f = { from: str(req.query.from), to: str(req.query.to), user: str(req.query.user).trim(), q: str(req.query.q).trim() };
+  const page = Math.max(1, Number(req.query.page) || 1);
+  res.render('audit', { ...audit.search({ ...f, page }), f, page });
 });
 
 app.get('/notifications', (req, res) => {
@@ -228,7 +248,18 @@ action('reject', 'review', (req, r) => {
   return '/review';
 });
 action('push-reset', 'review', (req, r) => { push.reset(r.id); });
-action('logged', 'create', (req, r) => { update('logged=?', req.body.logged === '1' ? new Date().toLocaleString('sv-SE') : null, r.id); });
+action('logged', 'create', (req, r) => {
+  if (req.body.logged !== '1') {
+    update('logged=NULL, cloud_no=NULL, logged_by=NULL, confirmed=NULL', r.id);
+    return;
+  }
+  const no = str(req.body.cloud_no).trim();
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(no)) throw Object.assign(new Error('請填寫筋斗雲的任務編號（英數字）'), { expose: true });
+  const stamp = new Date().toLocaleString('sv-SE');
+  // 該編號的紀錄單若已同步過且客戶相符，直接確認
+  const found = db.prepare("SELECT 1 FROM records WHERE source='cloud' AND job_id=? AND cust_name=?").get(no, r.cust_name);
+  update('logged=?, cloud_no=?, logged_by=?, confirmed=?', stamp, no, req.user.name, found ? stamp : null, r.id);
+});
 action('delete', 'create', (req, r) => {
   db.prepare('DELETE FROM records WHERE id=?').run(r.id);
   return '/?src=draft';
@@ -298,6 +329,7 @@ app.post('/save', need('create'), (req, res) => {
   }
   if (!data.job_no) data.job_no = store.nextJobNo();
   const stamp = new Date().toLocaleString('sv-SE');
+  res.locals.auditNote = `${data.job_no} ${data.cust_name}（${old ? '修改' : '新增'}）`;
   if (old) {
     db.prepare('UPDATE records SET job_id=?, cust_name=?, call_date=?, data=?, updated=? WHERE id=?')
       .run(data.job_no, data.cust_name, data.call_date, JSON.stringify(data), stamp, id);

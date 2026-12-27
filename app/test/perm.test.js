@@ -31,7 +31,7 @@ async function signIn(id) {
 }
 const statuses = async (who, urls) => Object.fromEntries(await Promise.all(urls.map(async (u) => [u, (await who.get(u)).status])));
 const menu = (html) => [...html.split('<nav')[1].split('</nav>')[0].matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-const PAGES = ['/notifications', '/', '/new', '/review', '/attendance', '/parttime', '/tasks', '/tasks.xlsx', '/sync', '/admin'];
+const PAGES = ['/notifications', '/', '/new', '/review', '/attendance', '/parttime', '/tasks', '/tasks.xlsx', '/sync', '/admin', '/audit'];
 
 test('各角色的選單、頁面與資料範圍', async (t) => {
   const server = app.listen(0, '127.0.0.1');
@@ -44,7 +44,7 @@ test('各角色的選單、頁面與資料範圍', async (t) => {
   assert.deepStrictEqual(menu((await lead.get('/')).text), ['/notifications', '/', '/new', '/review', '/attendance', '/parttime']);
   assert.deepStrictEqual(menu((await eng.get('/')).text), ['/notifications', '/', '/new', '/attendance']);
   assert.deepStrictEqual(menu((await pt.get('/')).text), ['/notifications', '/', '/new', '/parttime']);
-  assert.deepStrictEqual(await statuses(eng, PAGES), { '/notifications': 200, '/': 200, '/new': 200, '/review': 403, '/attendance': 200, '/parttime': 403, '/tasks': 403, '/tasks.xlsx': 403, '/sync': 403, '/admin': 403 });
+  assert.deepStrictEqual(await statuses(eng, PAGES), { '/notifications': 200, '/': 200, '/new': 200, '/review': 403, '/attendance': 200, '/parttime': 403, '/tasks': 403, '/tasks.xlsx': 403, '/sync': 403, '/admin': 403, '/audit': 403 });
   assert.strictEqual((await pt.get('/attendance')).to, '/parttime');
   assert.strictEqual((await pt.get('/attendance.csv')).status, 403);
 

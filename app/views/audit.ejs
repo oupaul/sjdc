@@ -1,0 +1,27 @@
+<%- include('head') %>
+<h1>操作紀錄</h1>
+<form class="card filters">
+  <label>起日<input type="date" name="from" value="<%= f.from %>"></label>
+  <label>迄日<input type="date" name="to" value="<%= f.to %>"></label>
+  <label>人員<input name="user" value="<%= f.user %>"></label>
+  <label>關鍵字<input name="q" value="<%= f.q %>" placeholder="動作、單號、客戶、IP"></label>
+  <button>查詢</button>
+</form>
+<div class="card scroll">
+<table>
+  <tr><th>時間</th><th>人員</th><th>動作</th><th>內容</th><th>結果</th><th>來源 IP</th></tr>
+  <% for (const r of rows) { %>
+  <tr>
+    <td><%= r.at %></td><td><%= r.user_name || r.user_id %></td><td><%= r.action %></td><td><%= r.detail %></td>
+    <td><% if (r.ok) { %>成功<% } else { %><span class="error">失敗</span><% } %></td><td><%= r.ip %></td>
+  </tr>
+  <% } %>
+  <% if (!rows.length) { %><tr><td colspan="6" class="empty">沒有符合的紀錄</td></tr><% } %>
+</table>
+</div>
+<p class="pager">共 <%= total %> 筆
+  <% const link = (p) => '?' + new URLSearchParams({ ...f, page: p }); %>
+  <% if (page > 1) { %><a href="<%= link(page - 1) %>">上一頁</a><% } %>
+  <% if (page * size < total) { %><a href="<%= link(page + 1) %>">下一頁</a><% } %>
+</p>
+<%- include('foot') %>

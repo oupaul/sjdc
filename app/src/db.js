@@ -29,6 +29,14 @@ for (const name of ['submitted', 'rejected']) {
   if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === name)) db.exec(`ALTER TABLE records ADD COLUMN ${name} TEXT`);
 }
 
+// 草稿登錄狀態：confirmed＝同步時在筋斗雲比對到；cloud_no、logged_by＝人工標記時填的任務編號與人員
+if (!db.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'confirmed')) {
+  for (const name of ['confirmed', 'cloud_no', 'logged_by']) db.exec(`ALTER TABLE records ADD COLUMN ${name} TEXT`);
+  // 之前由同步自動標記的草稿，補上已確認
+  db.exec(`UPDATE records SET confirmed=logged WHERE source='draft' AND logged IS NOT NULL AND pushed IS NOT NULL
+    AND job_id IN (SELECT job_id FROM records WHERE source='cloud')`);
+}
+
 const get = (key) => db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
 const set = (key, value) => db.prepare(
   'INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
