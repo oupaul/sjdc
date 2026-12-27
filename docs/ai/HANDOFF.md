@@ -21,6 +21,7 @@
 - 零件欄查庫存（`app/src/inventory.js`）：伺服器代查庫存系統整合 API（文件見 `../inv/docs/integration-api.md`），唯讀、不扣庫存、不帶單價；網址與金鑰在系統設定。已在 sjdc-test 用假的庫存服務驗證，**尚未接真的庫存系統**；已 commit，正式機待 `update.sh`
 - 「從庫存挑選」清單：依分類瀏覽、多字詞篩選（含規格）、只顯示有庫存、常用優先；整批抓取快取 5 分鐘。已在 sjdc-test 用假庫存驗證，已 commit，正式機待 `update.sh`
 - 通知：站內通知（`app/src/notify.js`）、每分鐘網頁提示與桌面通知、左側「被退回」件數；Email 走 Graph＋M365 憑證（`app/src/mail.js`，設定步驟 `docs/mail-setup.md`）。寄信只用假的 Graph 驗證過，**真實寄信待 Exchange 授權後測**。已在 sjdc-test，已 commit，正式機待 `update.sh`
+- 客戶／聯絡人欄位改用可捲動清單（手機 `datalist` 只顯示兩三筆）。已在 sjdc-test 以手機寬度驗證，實機待確認，已 commit，正式機待 `update.sh`
 
 ## 進行中（含檔案路徑）
 - 庫存系統連線：正式機連不到公開網域（反向代理在另一網段，同網段繞回對外 IP 會逾時），系統設定改填內網位址 `http://10.201.15.16:8884`，使用者確認可用

@@ -68,11 +68,9 @@ const sheet = document.querySelector('.sheet');
 if (sheet) (() => {
   const el = (n) => sheet.elements.namedItem(n);
   const customers = JSON.parse(document.getElementById('customers').dataset.json);
-  let current;
+  const selected = () => customers.find((c) => c.name === el('cust_name').value);
   el('cust_name').addEventListener('change', () => {
-    current = customers.find((c) => c.name === el('cust_name').value);
-    const list = document.getElementById('contactlist');
-    list.replaceChildren(...(current?.contacts || []).map((c) => new Option(c.name, c.name)));
+    const current = selected();
     if (!current) return;
     el('address').value = current.address;
     el('cust_class').value = current.cust_class;
@@ -80,9 +78,46 @@ if (sheet) (() => {
     el('phone').value = current.contacts[0]?.phone || '';
   });
   el('contact').addEventListener('change', () => {
-    const c = current?.contacts.find((x) => x.name === el('contact').value);
+    const c = selected()?.contacts.find((x) => x.name === el('contact').value);
     if (c) el('phone').value = c.phone;
   });
+  // 可捲動的挑選清單（手機內建的建議清單只顯示兩三筆）。點欄位列出全部，打字篩選，字詞順序不拘
+  const combo = (input, choices) => {
+    const wrap = input.closest('.combo'), box = wrap.querySelector('.suggest');
+    const close = () => { box.hidden = true; };
+    const open = (query) => {
+      const words = query.trim().toLowerCase().split(/\s+/);
+      const all = choices();
+      const found = all.filter((c) => words.every((w) => c.name.toLowerCase().includes(w)));
+      box.replaceChildren(...found.map((c) => {
+        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'sub', textContent: c.name });
+        btn.addEventListener('click', () => {
+          input.value = c.name;
+          close();
+          input.dispatchEvent(new Event('change'));
+        });
+        return btn;
+      }));
+      if (!found.length && all.length) box.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: '清單中查無符合，可直接使用輸入的文字' }));
+      box.hidden = !box.childElementCount;
+    };
+    input.addEventListener('focus', () => {
+      open('');
+      // 手機上把欄位捲到上方，清單才不會被鍵盤蓋住
+      if (window.matchMedia('(max-width:768px)').matches) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+    input.addEventListener('click', () => { if (box.hidden) open(''); });
+    input.addEventListener('input', () => open(input.value));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') return close();
+      // 清單開著時按 Enter 只收合清單，不送出整張表單
+      if (e.key === 'Enter' && !box.hidden) { e.preventDefault(); close(); input.blur(); }
+      if (e.key === 'Tab') close();
+    });
+    document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) close(); });
+  };
+  combo(el('cust_name'), () => customers);
+  combo(el('contact'), () => selected()?.contacts || []);
   const calc = () => {
     const s = el('start_date').value, e = el('end_date').value || s;
     const days = (Date.parse(e) - Date.parse(s)) / 86400000;
