@@ -6,6 +6,19 @@
   <form method="post" action="/admin/sync/options"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">更新下拉選項</button></form>
 </div>
 <div class="card">
+  <h2>Email 通知</h2>
+  <p class="hint">送審、退回、核准送出時寄信。用 Microsoft 365 登入的同一組應用程式寄出，授權步驟見專案的 docs/mail-setup.md。<%= mailInfo.on ? '目前已啟用。' : '目前未啟用（站內通知不受影響）。' %></p>
+  <% if (mailInfo.error) { %><p class="error">最近一次寄信失敗（<%= mailInfo.error.at %>）：<%= mailInfo.error.message %></p><% } %>
+  <form method="post" action="/admin/mail">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>寄件信箱<input name="sender" type="email" value="<%= mailInfo.sender %>" placeholder="留空代表停用"></label>
+    <div class="actions"><button class="sub">儲存</button></div>
+  </form>
+  <% if (mailInfo.on) { %>
+  <form method="post" action="/admin/mail/test"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">寄測試信給我</button></form>
+  <% } %>
+</div>
+<div class="card">
   <h2>庫存系統</h2>
   <p class="hint">填紀錄單時查詢零件（唯讀，不扣庫存）。金鑰在庫存系統「系統整合（API）」產生，權限只需勾 stock。<%= inv ? '目前已啟用。' : '目前未啟用。' %></p>
   <% if (inv && inv.expires) { %><p class="<%= inv.soon ? 'error' : 'hint' %>">金鑰到期日 <%= inv.expires %><%= inv.soon ? '（即將到期或已過期，請到庫存系統重新產生）' : '' %></p><% } %>

@@ -28,6 +28,42 @@ document.querySelector('[data-icon]')?.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+// 網頁通知：每分鐘查一次，有新的就跳提示（已開啟桌面通知時一併跳出）
+if (document.querySelector('[data-notify]')) (() => {
+  const link = document.querySelector('a[href="/notifications"]');
+  const title = document.title.replace(/^\(\d+\) /, '');
+  const desktop = document.querySelector('[data-desktop]');
+  if (desktop && 'Notification' in window && Notification.permission === 'default') {
+    desktop.hidden = false;
+    desktop.addEventListener('click', async () => { await Notification.requestPermission(); desktop.hidden = true; });
+  }
+  const toast = (item) => {
+    const box = Object.assign(document.createElement('div'), { className: 'toast' });
+    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'sub', textContent: '關閉' });
+    close.addEventListener('click', () => box.remove());
+    box.append(Object.assign(document.createElement('a'), { href: item.link, textContent: item.text }), close);
+    document.getElementById('toasts').append(box);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification('維護記錄系統', { body: item.text, tag: `sjdc-${item.id}` });
+      n.onclick = () => { window.focus(); location.assign(item.link); };
+    }
+  };
+  const poll = async () => {
+    let data;
+    try { data = await (await fetch('/notifications/poll')).json(); } catch { return; } // 登入過期時回應不是 JSON
+    link.textContent = data.unread ? `通知（${data.unread}）` : '通知';
+    document.title = data.unread ? `(${data.unread}) ${title}` : title;
+    // 同一則只提示一次（跨分頁、換頁都算）
+    const key = `notified:${document.querySelector('[data-notify]').dataset.notify}`;
+    const seen = Number(localStorage.getItem(key) || 0);
+    const fresh = data.items.filter((i) => i.id > seen).reverse();
+    if (fresh.length) localStorage.setItem(key, String(fresh.at(-1).id));
+    fresh.forEach(toast);
+  };
+  poll();
+  setInterval(poll, 60000);
+})();
+
 const sheet = document.querySelector('.sheet');
 if (sheet) (() => {
   const el = (n) => sheet.elements.namedItem(n);

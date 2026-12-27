@@ -39,6 +39,10 @@ const idp = http.createServer((req, res) => {
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
     const p = new URLSearchParams(body), saved = codes.get(p.get('code'));
+    if (p.get('grant_type') === 'client_credentials') {
+      const ok = assertionOk(p) && p.get('scope') === 'https://graph.microsoft.com/.default';
+      return ok ? json(200, { access_token: 'app-token', token_type: 'Bearer', expires_in: 3600 }) : json(400, { error: 'invalid_client' });
+    }
     codes.delete(p.get('code'));
     const challenge = crypto.createHash('sha256').update(p.get('code_verifier') || '').digest('base64url');
     if (!saved || !assertionOk(p) || challenge !== saved.challenge) return json(400, { error: 'invalid_grant' });
@@ -92,6 +96,8 @@ test('M365 登入：對應、綁定與拒絕', async (t) => {
   assert.throws(() => sso.save({ ...cfg, url: 'http://example.com' }), /https/);
   sso.save(cfg);
   assert.strictEqual(sso.enabled(), true);
+
+  assert.strictEqual(await sso.appToken(), 'app-token');
 
   const amy = { oid: 'oid-amy', preferred_username: 'Amy@corp.test' };
   const ok = await signIn(amy);

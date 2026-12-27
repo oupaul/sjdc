@@ -14,6 +14,8 @@ const { KEYS, compute, replyText } = require('./fields');
 const push = require('./push');
 const site = require('./site');
 const inventory = require('./inventory');
+const mail = require('./mail');
+const notify = require('./notify');
 
 const app = express();
 app.locals.statusOf = (r) => (r.source === 'cloud' ? '筋斗雲' : r.logged ? '已登錄' : r.pushed ? '已送出' : r.submitted ? '待審核' : r.rejected ? '已退回' : '草稿');
@@ -82,6 +84,8 @@ app.use((req, res, next) => {
   req.user.perm = res.locals.can = perm.forUser(req.user);
   res.locals.path = req.path;
   res.locals.roles = perm.ROLES;
+  res.locals.unread = notify.unread(req.user.user_id);
+  res.locals.rejectedCount = db.prepare(`SELECT count(*) n FROM records WHERE ${SOURCES.rejected.where} AND instr(owners, ?)>0`).get(`,${req.user.user_id},`).n;
   res.locals.pending = req.user.perm.review ? db.prepare('SELECT count(*) n FROM records WHERE submitted IS NOT NULL').get().n : 0;
   next();
 });
@@ -109,6 +113,7 @@ const SOURCES = {
   cloud: { label: '筋斗雲', where: "source='cloud'" },
   draft: { label: '草稿', where: "source='draft' AND logged IS NULL" },
   logged: { label: '已登錄', where: 'logged IS NOT NULL' },
+  rejected: { label: '被退回（我的）', where: "source='draft' AND rejected IS NOT NULL AND submitted IS NULL AND pushed IS NULL AND logged IS NULL" },
 };
 
 // 沒有紀錄查詢權限的人，首頁導向第一個可用的功能
@@ -123,7 +128,7 @@ app.get('/', (req, res) => {
   const src = Object.hasOwn(SOURCES, str(req.query.src)) ? str(req.query.src) : '';
   const page = Math.max(1, Number(req.query.page) || 1);
   const where = [SOURCES[src].where], args = [];
-  if (can.records !== 'all') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
+  if (can.records !== 'all' || src === 'rejected') { where.push('instr(owners, ?)>0'); args.push(`,${req.user.user_id},`); }
   if (q) { where.push('(instr(cust_name,?)>0 OR instr(job_id,?)>0 OR instr(data,?)>0)'); args.push(q, q, q); }
   if (from) { where.push('call_date>=?'); args.push(from); }
   if (to) { where.push('call_date<=?'); args.push(to); }
@@ -159,6 +164,16 @@ app.get('/records/:id', (req, res) => {
     client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
 });
 
+app.get('/notifications', (req, res) => {
+  const rows = notify.latest(req.user.user_id);
+  notify.markRead(req.user.user_id);
+  res.locals.unread = 0;
+  res.render('notifications', { rows });
+});
+app.get('/notifications/poll', (req, res) => {
+  res.json({ unread: notify.unread(req.user.user_id), items: notify.latest(req.user.user_id, true).slice(0, 3) });
+});
+
 app.get('/review', need('review'), (req, res) => {
   const rows = db.prepare('SELECT * FROM records WHERE submitted IS NOT NULL ORDER BY submitted').all()
     .map((r) => ({ ...r, data: JSON.parse(r.data) }));
@@ -189,13 +204,27 @@ const update = (sql, ...args) => db.prepare(`UPDATE records SET ${sql} WHERE id=
 action('submit', 'create', (req, r) => {
   push.buildJob(r); // 缺欄位在送審時就告知，不要等主管核准才失敗
   update('submitted=?, rejected=NULL', new Date().toISOString(), r.id);
+  notify.send(notify.reviewers().filter((id) => id !== req.user.user_id), `${label(r)} 待審核（${req.user.name} 送審）`, `/records/${r.id}`);
 });
 action('withdraw', 'create', (req, r) => { update('submitted=NULL', r.id); });
-action('push', 'review', (req, r) => push.push(r));
+const label = (r) => `${r.job_id} ${r.cust_name}`;
+const owners = (req, r) => r.owners.split(',').filter((id) => id && id !== req.user.user_id);
+action('push', 'review', async (req, r) => {
+  try {
+    await push.push(r);
+  } catch (e) {
+    if (db.prepare('SELECT pushed FROM records WHERE id=?').get(r.id)?.pushed === 'unknown') {
+      notify.send(notify.admins(), `${label(r)} 送到筋斗雲的結果不明，請到筋斗雲查詢`, `/records/${r.id}`);
+    }
+    throw e;
+  }
+  notify.send(owners(req, r), `${label(r)} 已核准並送到筋斗雲，請到 App 確認、簽名後送出`, `/records/${r.id}`);
+});
 action('reject', 'review', (req, r) => {
   const reason = str(req.body.reason).trim().slice(0, 200);
   if (!reason) throw Object.assign(new Error('請填寫退回原因'), { expose: true });
   update('submitted=NULL, rejected=?', `${req.user.name}（${new Date().toLocaleString('sv-SE')}）：${reason}`, r.id);
+  notify.send(owners(req, r), `${label(r)} 被退回，請修改後重新送審`, `/records/${r.id}`);
   return '/review';
 });
 action('push-reset', 'review', (req, r) => { push.reset(r.id); });
@@ -401,7 +430,7 @@ const ssoInfo = () => {
 const adminView = (res, message = '', newKey = '') => {
   const part = parttime.partTimeIds();
   res.render('admin', {
-    message, newKey, apiKey: apikey.info(), inv: inventory.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    message, newKey, apiKey: apikey.info(), mailInfo: { sender: mail.sender(), on: mail.enabled(), error: mail.lastError() }, inv: inventory.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
     users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass,sso_oid IS NOT NULL bound FROM users WHERE enabled=1 ORDER BY name').all()
       .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
   });
@@ -457,6 +486,20 @@ app.post('/admin/role', (req, res) => {
   if (id === req.user.user_id) return adminView(res, '不能變更自己的角色');
   db.prepare('UPDATE users SET role=? WHERE user_id=?').run(role, id);
   adminView(res, '已更新角色');
+});
+app.post('/admin/mail', (req, res) => {
+  try { mail.save(str(req.body.sender)); } catch (e) {
+    if (!e.expose) throw e;
+    return adminView(res, e.message);
+  }
+  adminView(res, mail.sender() ? '已儲存寄件信箱' : '已停用 Email 通知');
+});
+app.post('/admin/mail/test', async (req, res) => {
+  const me = db.prepare('SELECT email FROM users WHERE user_id=?').get(req.user.user_id)?.email;
+  if (!mail.enabled()) return adminView(res, '請先儲存寄件信箱並啟用 Microsoft 365 登入');
+  if (!me) return adminView(res, '你的帳號沒有 Email，無法寄測試信');
+  try { await mail.send([me], '【維護記錄系統】測試信', '這是維護記錄系統的測試信。'); } catch (e) { return adminView(res, e.message); }
+  adminView(res, `測試信已寄出到 ${me}`);
 });
 app.post('/admin/inventory', async (req, res) => {
   try {
@@ -618,6 +661,8 @@ app.post('/admin/password', (req, res) => {
 });
 
 if (require.main === module) {
+  notify.checkExpiry();
+  setInterval(notify.checkExpiry, 12 * 3600000).unref();
   app.listen(Number(process.env.PORT) || 3080, process.env.HOST || '127.0.0.1');
 }
 module.exports = app;

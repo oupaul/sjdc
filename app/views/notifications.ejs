@@ -1,0 +1,11 @@
+<%- include('head') %>
+<h1>通知</h1>
+<p class="actions"><button type="button" class="sub" data-desktop hidden>開啟桌面通知</button></p>
+<p class="hint">系統開著時每分鐘檢查一次。只保留最近 50 則顯示。</p>
+<div class="card">
+  <% for (const n of rows) { %>
+  <p class="<%= n.read ? 'hint' : '' %>"><% if (!n.read) { %><span class="badge">新</span> <% } %><a href="<%= n.link %>"><%= n.text %></a><span class="hint">　<%= n.at %></span></p>
+  <% } %>
+  <% if (!rows.length) { %><p class="empty">目前沒有通知</p><% } %>
+</div>
+<%- include('foot') %>

@@ -84,6 +84,19 @@ async function discover(cfg) {
   return cached.server;
 }
 
+// 系統自己向 Graph 取得權杖（寄通知信用），同樣以憑證驗證
+let app;
+async function appToken() {
+  const cfg = config();
+  if (!enabled()) throw fail('尚未啟用 Microsoft 365 登入');
+  const server = await discover(cfg);
+  if (app?.server !== server || Date.now() > app.until) {
+    const tokens = await oidc.clientCredentialsGrant(server, { scope: 'https://graph.microsoft.com/.default' });
+    app = { server, token: tokens.access_token, until: Date.now() + Math.max((tokens.expires_in || 300) - 60, 0) * 1000 };
+  }
+  return app.token;
+}
+
 // 進行中的登入：cookie 只放隨機代號，state 等留在伺服器端
 const pending = new Map();
 const TTL = 10 * 60000;
@@ -138,4 +151,4 @@ const unbind = (userId) => {
   db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
 };
 
-module.exports = { config, certificate, createCertificate, enabled, save, disable, redirectUri, begin, complete, unbind, discover };
+module.exports = { config, certificate, createCertificate, enabled, save, disable, redirectUri, begin, complete, unbind, discover, appToken };
