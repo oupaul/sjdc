@@ -219,12 +219,22 @@ app.get('/new', need('create'), (req, res) => {
   formView(req, res, { id: '', data });
 });
 
-// 零件欄的庫存搜尋（由伺服器代查）
-app.get('/parts/search', need('create'), async (req, res) => {
+// 零件欄的庫存清單（由伺服器代查）。frequent：紀錄單用過的料號，自己的優先、次數多的在前
+function frequentParts(userId) {
+  const count = new Map();
+  for (const r of db.prepare("SELECT owners, data FROM records WHERE source='draft'").all()) {
+    const weight = r.owners.includes(`,${userId},`) ? 1000 : 1;
+    for (const part of JSON.parse(r.data).parts || []) {
+      if (part.partNumber) count.set(part.partNumber, (count.get(part.partNumber) || 0) + weight);
+    }
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([partNumber]) => partNumber);
+}
+app.get('/parts/catalog', need('create'), async (req, res) => {
   try {
-    res.json({ items: await inventory.search(str(req.query.q)) });
+    res.json({ items: await inventory.catalog(), frequent: frequentParts(req.user.user_id) });
   } catch (e) {
-    if (!e.expose) console.error('parts search failed:', e.message);
+    if (!e.expose) console.error('parts catalog failed:', e.message);
     res.status(502).json({ error: e.expose ? e.message : '庫存查詢失敗' });
   }
 });

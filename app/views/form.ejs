@@ -30,7 +30,8 @@
     <label class="full">備註說明<textarea name="note" rows="3"><%= d.note %></textarea></label>
   </div>
   <h2>零件更換記錄</h2>
-  <% if (stock) { %><p class="hint">零件名稱輸入兩個字以上會搜尋庫存（料號、品名、條碼）；查不到可直接手動輸入。</p><% } %>
+  <% if (stock) { %><p class="actions"><button type="button" class="sub" id="pickpart">從庫存挑選</button></p>
+  <p class="hint">也可以直接在零件名稱欄打字搜尋；查不到就手動輸入。</p><% } %>
   <div id="parts"<% if (stock) { %> data-stock<% } %>>
     <% for (const p of (d.parts?.length ? d.parts : [{}])) { %>
     <div class="part">
@@ -48,6 +49,18 @@
   <p><button>儲存草稿並產生回覆文字</button></p>
   <p class="hint">儲存後只存在本系統，送到筋斗雲並扣額度需另外操作（送審或送出）。簽名與照片仍在筋斗雲 App 處理。</p>
 </form>
+<% if (stock) { %>
+<dialog id="picker" aria-label="從庫存挑選">
+  <div class="grid">
+    <label>分類<select id="pick-category"></select></label>
+    <label class="wide">篩選<input id="pick-q" type="search" placeholder="料號、品名、規格、條碼，可打多個字詞" autocomplete="off"></label>
+  </div>
+  <label class="check"><input type="checkbox" id="pick-stock" checked>只顯示有庫存</label>
+  <p class="hint" id="pick-status" role="status"></p>
+  <div class="suggest" id="pick-list"></div>
+  <p><button type="button" class="sub" id="pick-close">關閉</button></p>
+</dialog>
+<% } %>
 <datalist id="custlist"><% for (const c of customers) { %><option value="<%= c.name %>"></option><% } %></datalist>
 <datalist id="contactlist"></datalist>
 <div id="customers" hidden data-json="<%= JSON.stringify(customers) %>"></div>

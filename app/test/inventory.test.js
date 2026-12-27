@@ -21,7 +21,10 @@ test('庫存系統：設定、代查、金鑰不外露、零件存檔', async (t
     if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, { ok: false, error: 'unauthorized' });
     if (req.url === '/api/integrations/v1/ping') return send(200, { ok: true, scopes, keyExpiresAt: '2099-01-01T00:00:00Z' });
     hits += 1;
-    return send(200, { ok: true, items: [{ partNumber: 'PSU-1', partName: '電源', specification: '450W', category: 'POWER', availableForSale: 3, unit: '個' }] });
+    const page = Number(new URL(req.url, 'http://x').searchParams.get('page'));
+    return send(200, { ok: true, total: 2, items: [page === 1
+      ? { partNumber: 'PSU-1', partName: '電源', specification: '450W', category: 'POWER', availableForSale: 3, unit: '個' }
+      : { partNumber: 'HDD-1', partName: '硬碟', category: '硬碟', barcode: '4710', availableForSale: 0, unit: '顆' }] });
   });
   const server = app.listen(0, '127.0.0.1');
   fake.listen(0, '127.0.0.1');
@@ -55,11 +58,14 @@ test('庫存系統：設定、代查、金鑰不外露、零件存檔', async (t
   assert.match(await save({ url: url.replace('127.0.0.1', 'localhost'), key: '' }), /請貼上/); // 換網址不沿用
   assert.match(await save({ url: 'file:///etc/passwd', key: KEY }), /網址需以/);
 
-  const found = JSON.parse((await eng.req('/parts/search?q=PSU')).text);
-  assert.deepStrictEqual(found.items[0], { partNumber: 'PSU-1', name: '電源 450W', category: 'POWER', available: 3, unit: '個' });
-  await eng.req('/parts/search?q=PSU');
-  assert.strictEqual(hits, 1); // 一分鐘內快取
-  assert.deepStrictEqual(JSON.parse((await eng.req('/parts/search?q=P')).text).items, []);
+  const list = async () => JSON.parse((await eng.req('/parts/catalog')).text);
+  const [first, second] = await Promise.all([list(), list()]);
+  assert.deepStrictEqual(first.items.map((i) => i.partNumber), ['PSU-1', 'HDD-1']); // 分頁抓完
+  assert.deepStrictEqual(first.items[0], { partNumber: 'PSU-1', name: '電源 450W', category: 'POWER', barcode: '', available: 3, unit: '個' });
+  assert.deepStrictEqual(second.items, first.items);
+  await list();
+  assert.strictEqual(hits, 2); // 同時開啟與快取期間只抓一次（兩頁）
+  assert.deepStrictEqual(first.frequent, []);
   assert.ok((await eng.req('/new')).text.includes('data-stock'));
 
   await eng.post('/save', { cust_name: '甲', part_name: '電源 450W', part_qty: '1', part_no: 'PSU-1', part_cat: 'POWER' });
@@ -67,6 +73,7 @@ test('庫存系統：設定、代查、金鑰不外露、零件存檔', async (t
   const data = JSON.parse(r.data);
   assert.deepStrictEqual([data.parts[0].partNumber, data.parts[0].category], ['PSU-1', 'POWER']);
   assert.match((await eng.req(`/records/${r.id}`)).text, /料號 PSU-1/);
+  assert.deepStrictEqual((await list()).frequent, ['PSU-1']);
   db.prepare("INSERT INTO customers VALUES('C1','甲',1,'{}')").run();
   const job = buildJob({ owners: r.owners, data: { ...data, need: 'x', start_date: '2026-12-01', start_time: '09:00', end_time: '10:00' } });
   assert.strictEqual(job.job_forms[0].default_value.find((v) => v.item_field_id === 'item_38').item_value, 'POWER');

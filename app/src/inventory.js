@@ -3,8 +3,9 @@ const { db, get, set } = require('./db');
 
 const fail = (message) => Object.assign(new Error(message), { expose: true });
 const config = () => JSON.parse(get('inventory') || 'null');
-const cache = new Map();
-const CACHE_MS = 60 * 1000; // 庫存 API 每分鐘上限 60 次，全部使用者共用
+let cached = null;
+const CACHE_MS = 5 * 60 * 1000; // 庫存 API 每分鐘上限 60 次，全部使用者共用
+const MAX_PAGES = 25; // 每頁 200，上限 5000 個料件
 const MESSAGES = {
   unauthorized: '金鑰不正確', key_expired: '金鑰已過期，請到庫存系統重新產生', ip_not_allowed: '庫存系統的來源 IP 名單沒有包含本系統',
   scope_not_allowed: '金鑰沒有「庫存（stock）」權限', integration_disabled: '庫存系統沒有啟用中的金鑰', rate_limited: '查詢太頻繁，請稍後再試',
@@ -38,12 +39,12 @@ async function save({ url, key }) {
   const ping = await request(next, '/ping');
   if (Array.isArray(ping.scopes) && !ping.scopes.includes('stock')) throw fail(MESSAGES.scope_not_allowed);
   set('inventory', JSON.stringify({ ...next, expires: String(ping.keyExpiresAt || '').slice(0, 10) }));
-  cache.clear();
+  cached = null;
 }
 
 function remove() {
   db.prepare("DELETE FROM settings WHERE key='inventory'").run();
-  cache.clear();
+  cached = null;
 }
 
 // 給設定頁顯示用，不含金鑰。到期前 14 天提醒
@@ -53,20 +54,31 @@ function info() {
   return { url: c.url, expires: c.expires, soon: Boolean(c.expires) && Date.parse(c.expires) - Date.now() < 14 * 86400000 };
 }
 
-async function search(text) {
+// 整批抓回啟用中的料件，分類與關鍵字在瀏覽器端篩選（庫存 API 搜不到規格欄）。
+// 多人同時開啟時共用同一次抓取；失敗不快取
+function catalog() {
   const c = config();
-  const q = text.trim().slice(0, 50);
-  if (!c || q.length < 2) return [];
-  const hit = cache.get(q);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
-  const body = await request(c, `/stock?${new URLSearchParams({ q, pageSize: '20' })}`);
-  const items = (body.items || []).map((i) => ({
-    partNumber: String(i.partNumber || ''), name: [i.partName, i.specification].filter(Boolean).join(' '),
-    category: String(i.category || ''), available: Number(i.availableForSale) || 0, unit: String(i.unit || ''),
-  }));
-  if (cache.size >= 200) cache.clear();
-  cache.set(q, { at: Date.now(), items });
+  if (!c) return Promise.resolve([]);
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.items;
+  const items = load(c);
+  cached = { at: Date.now(), items };
+  items.catch(() => { if (cached?.items === items) cached = null; });
   return items;
 }
 
-module.exports = { save, remove, info, search, config };
+async function load(c) {
+  const all = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const body = await request(c, `/stock?${new URLSearchParams({ page: String(page), pageSize: '200' })}`);
+    const items = body.items || [];
+    all.push(...items.map((i) => ({
+      partNumber: String(i.partNumber || ''), name: [i.partName, i.specification].filter(Boolean).join(' '),
+      category: String(i.category || ''), barcode: String(i.barcode || ''),
+      available: Number(i.availableForSale) || 0, unit: String(i.unit || ''),
+    })));
+    if (!items.length || all.length >= Number(body.total || 0)) break;
+  }
+  return all;
+}
+
+module.exports = { save, remove, info, catalog, config };

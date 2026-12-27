@@ -19,8 +19,10 @@
 - 送出前審核：同仁「送審」→ 主管／管理員核准才送筋斗雲，或填原因退回；主管不能改內容；左側「待審核」；審核畫面列出同客戶同日任務。權限項目「審核送出」預設只給主管。已在 sjdc-test，已 commit，正式機待 `update.sh`
 - 瀏覽器分頁名稱與圖示：系統設定可改（`app/src/site.js`，PNG／ICO 100 KB 以內，存資料庫）。已在 sjdc-test，已 commit，正式機待 `update.sh`
 - 零件欄查庫存（`app/src/inventory.js`）：伺服器代查庫存系統整合 API（文件見 `../inv/docs/integration-api.md`），唯讀、不扣庫存、不帶單價；網址與金鑰在系統設定。已在 sjdc-test 用假的庫存服務驗證，**尚未接真的庫存系統**；已 commit，正式機待 `update.sh`
+- 「從庫存挑選」清單：依分類瀏覽、多字詞篩選（含規格）、只顯示有庫存、常用優先；整批抓取快取 5 分鐘。已在 sjdc-test 用假庫存驗證，已 commit，正式機待 `update.sh`
 
 ## 進行中（含檔案路徑）
+- 庫存系統連線：正式機連不到公開網域（反向代理在另一網段，同網段繞回對外 IP 會逾時），系統設定改填內網位址 `http://10.201.15.16:8884`，使用者確認可用
 - 正式機已部署並搬入測試機資料（不需重新同步）。
 - 角色權限與左側選單（`app/src/perm.js`、`views/head.ejs`）：已在 sjdc-test 驗證，正式機已用 `update.sh` 更新（ec2fd92）。
 - 績效系統裝在同一台正式主機（服務 `performance-system`，`~itadmin/performance-system`，port 9996）。連線待完成：原存的金鑰已失效（API 回 401），需重新產生並改用 `http://127.0.0.1:3080`。

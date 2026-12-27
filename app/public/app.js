@@ -29,7 +29,7 @@ document.querySelector('[data-icon]')?.addEventListener('change', (e) => {
 });
 
 const sheet = document.querySelector('.sheet');
-if (sheet) {
+if (sheet) (() => {
   const el = (n) => sheet.elements.namedItem(n);
   const customers = JSON.parse(document.getElementById('customers').dataset.json);
   let current;
@@ -65,44 +65,97 @@ if (sheet) {
     rows.appendChild(copy);
   });
 
-  // 零件名稱邊打邊搜庫存
+  // 零件：直接打字搜尋，或開啟清單依分類挑選。清單整批抓一次，在瀏覽器端篩選
   const parts = document.getElementById('parts');
-  let timer, latest = 0;
-  const field = (row, name) => row.querySelector(`input[name=${name}]`);
-  const show = (row, nodes) => {
-    const box = row.querySelector('.suggest');
-    box.replaceChildren(...nodes);
-    box.hidden = !nodes.length;
+  if (!('stock' in parts.dataset)) return;
+  let catalog, latest = 0;
+  const load = () => {
+    catalog ||= fetch('/parts/catalog').then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      const rank = new Map(data.frequent.map((no, i) => [no, i]));
+      data.items.sort((a, b) => (rank.get(a.partNumber) ?? 99) - (rank.get(b.partNumber) ?? 99) || a.partNumber.localeCompare(b.partNumber));
+      return data.items.map((i) => ({ ...i, frequent: rank.has(i.partNumber), text: `${i.partNumber} ${i.name} ${i.category} ${i.barcode}`.toLowerCase() }));
+    }).catch((e) => { catalog = null; throw new Error(e.message || '庫存查詢失敗'); });
+    return catalog;
   };
+  // 每個字詞都要出現，順序不拘
+  const match = (item, q) => q.toLowerCase().split(/\s+/).every((word) => item.text.includes(word));
+  const field = (row, name) => row.querySelector(`input[name=${name}]`);
   const note = (text) => Object.assign(document.createElement('p'), { className: 'hint', textContent: text });
-  parts.addEventListener('input', (e) => {
+  const show = (box, nodes) => { box.replaceChildren(...nodes); box.hidden = !nodes.length; };
+  const option = (item, choose) => {
+    const btn = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'sub',
+      textContent: `${item.frequent ? '［常用］' : ''}${item.partNumber}　${item.name}　可銷售 ${item.available}${item.unit}`,
+    });
+    btn.addEventListener('click', () => choose(item));
+    return btn;
+  };
+  const fill = (row, item) => {
+    field(row, 'part_name').value = item.name;
+    field(row, 'part_no').value = item.partNumber;
+    field(row, 'part_cat').value = item.category;
+    row.querySelector('.part-info').textContent = `料號 ${item.partNumber}${item.category ? `・${item.category}` : ''}`;
+    if (!field(row, 'part_qty').value) field(row, 'part_qty').value = '1';
+    show(row.querySelector('.suggest'), []);
+  };
+
+  parts.addEventListener('input', async (e) => {
     if (e.target.name !== 'part_name') return;
-    const row = e.target.closest('.part'), q = e.target.value.trim();
+    const row = e.target.closest('.part'), box = row.querySelector('.suggest'), q = e.target.value.trim();
     // 改過名稱就不再是原本選的料件
     field(row, 'part_no').value = '';
     field(row, 'part_cat').value = '';
     row.querySelector('.part-info').textContent = '';
-    clearTimeout(timer);
     const turn = ++latest;
-    if (!('stock' in parts.dataset) || q.length < 2) return show(row, []);
-    timer = setTimeout(async () => {
-      let data;
-      try { data = await (await fetch(`/parts/search?${new URLSearchParams({ q })}`)).json(); } catch { data = { error: '庫存查詢失敗' }; }
-      if (turn !== latest) return;
-      if (data.error) return show(row, [note(`${data.error}，可直接手動輸入`)]);
-      if (!data.items.length) return show(row, [note('庫存查無符合品項，可直接手動輸入')]);
-      show(row, data.items.map((item) => {
-        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'sub', textContent: `${item.partNumber}　${item.name}　可銷售 ${item.available}${item.unit}` });
-        btn.addEventListener('click', () => {
-          field(row, 'part_name').value = item.name;
-          field(row, 'part_no').value = item.partNumber;
-          field(row, 'part_cat').value = item.category;
-          row.querySelector('.part-info').textContent = `料號 ${item.partNumber}${item.category ? `・${item.category}` : ''}`;
-          if (!field(row, 'part_qty').value) field(row, 'part_qty').value = '1';
-          show(row, []);
-        });
-        return btn;
-      }));
-    }, 400);
+    if (q.length < 2) return show(box, []);
+    let items;
+    try { items = await load(); } catch (err) { if (turn === latest) show(box, [note(`${err.message}，可直接手動輸入`)]); return; }
+    if (turn !== latest) return;
+    const found = items.filter((i) => match(i, q)).slice(0, 8);
+    show(box, found.length ? found.map((i) => option(i, (item) => fill(row, item))) : [note('庫存查無符合品項，可直接手動輸入')]);
   });
-}
+
+  const picker = document.getElementById('picker');
+  const $ = (id) => document.getElementById(id);
+  const LIMIT = 100;
+  let items = [];
+  // 同料號已經在單上就加數量，否則用空白列，沒有空白列就新增
+  const add = (item) => {
+    const rows = [...parts.querySelectorAll('.part')];
+    let row = rows.find((r) => field(r, 'part_no').value === item.partNumber);
+    if (row) {
+      field(row, 'part_qty').value = String((Number(field(row, 'part_qty').value) || 0) + 1);
+    } else {
+      row = rows.find((r) => !['part_name', 'part_qty', 'part_note'].some((n) => field(r, n).value));
+      if (!row) { $('addpart').click(); row = parts.lastElementChild; }
+      fill(row, item);
+    }
+    $('pick-status').textContent = `已加入 ${item.name}（數量 ${field(row, 'part_qty').value}）`;
+  };
+  const render = () => {
+    const q = $('pick-q').value.trim(), category = $('pick-category').value, onlyStock = $('pick-stock').checked;
+    const found = items.filter((i) => (!category || i.category === category) && (!onlyStock || i.available > 0) && (!q || match(i, q)));
+    const nodes = found.slice(0, LIMIT).map((i) => option(i, add));
+    if (found.length > LIMIT) nodes.push(note(`還有 ${found.length - LIMIT} 筆，請選分類或輸入字詞縮小範圍`));
+    if (!found.length) nodes.push(note(onlyStock ? '沒有符合的品項；可取消「只顯示有庫存」再看' : '沒有符合的品項'));
+    show($('pick-list'), nodes);
+  };
+  $('pickpart').addEventListener('click', async () => {
+    picker.showModal();
+    $('pick-status').textContent = '讀取庫存清單中…';
+    show($('pick-list'), []);
+    try { items = await load(); } catch (err) { $('pick-status').textContent = `${err.message}，請關閉後手動輸入`; return; }
+    const chosen = $('pick-category').value;
+    const names = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    $('pick-category').replaceChildren(new Option('全部', ''), ...names.map((n) => new Option(n, n)));
+    $('pick-category').value = names.includes(chosen) ? chosen : '';
+    $('pick-status').textContent = '';
+    render();
+  });
+  $('pick-q').addEventListener('input', render);
+  $('pick-category').addEventListener('change', render);
+  $('pick-stock').addEventListener('change', render);
+  $('pick-close').addEventListener('click', () => picker.close());
+})();
