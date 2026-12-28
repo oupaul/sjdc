@@ -91,13 +91,9 @@
 </div>
 <% } %>
 <h2>回覆文字</h2>
-<div class="replies">
-<% for (const t of [{ id: 'client', title: '客戶版（不含備註、金額）', text: client }, { id: 'internal', title: '內部版（完整）', text: internal }]) { %>
-  <div class="card">
-    <label for="<%= t.id %>"><%= t.title %></label>
-    <textarea id="<%= t.id %>" rows="14"><%= t.text %></textarea>
-    <button type="button" data-copy="<%= t.id %>">複製</button>
-  </div>
-<% } %>
+<div class="card">
+  <label for="reply">回覆客戶用（含總金額，不含備註）</label>
+  <textarea id="reply" rows="14"><%= reply %></textarea>
+  <button type="button" data-copy="reply">複製</button>
 </div>
 <%- include('foot') %>

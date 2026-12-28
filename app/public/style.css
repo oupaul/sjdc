@@ -53,10 +53,9 @@ td.clip{white-space:normal;min-width:200px}
 dl{display:grid;grid-template-columns:120px 1fr;margin:0}
 dt,dd{margin:0;padding:7px 4px;border-bottom:1px solid var(--border)}
 dt{color:var(--text2)} dd{white-space:pre-wrap;overflow-wrap:anywhere}
-.replies{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.replies textarea{margin:6px 0}
+#reply{margin:6px 0}
 .inline{display:flex;gap:6px;min-width:220px}
-@media(max-width:768px){.grid,.replies{grid-template-columns:1fr}.wide{grid-column:auto}.part{grid-template-columns:1fr}
+@media(max-width:768px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.part{grid-template-columns:1fr}
 .side{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
 .side~main,.side~main.wide-page{max-width:none;margin:0}
 .brand{padding:8px 16px}

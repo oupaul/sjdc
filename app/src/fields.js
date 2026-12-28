@@ -37,11 +37,20 @@ function compute(d) {
   return out;
 }
 
-// 回覆客戶用文字。client 版不含備註、零件備註與金額
-function replyText(d, mode = 'client') {
+// 筋斗雲同步回來的紀錄單，零件放在其他欄位；只取名稱與數量，不帶單價、稅金
+function replyParts(d) {
+  if (d.parts?.length) return d.parts.filter((p) => p.name);
+  const values = (name) => (d.extra || []).filter((e) => e.name === name).flatMap((e) => e.values);
+  const qty = values('數量');
+  return values('零件名稱').map((name, i) => ({ name, qty: qty[i] })).filter((p) => p.name.trim());
+}
+
+// 回覆客戶用文字。含總金額，不含備註、零件備註與其他欄位
+function replyText(d) {
   const when = [d.start_date, d.start_time].filter(Boolean).join(' ');
   const until = [d.end_date !== d.start_date ? d.end_date : '', d.end_time].filter(Boolean).join(' ');
-  const parts = (d.parts || []).filter((p) => p.name);
+  const parts = replyParts(d);
+  const total = String(d.total || '').trim();
   const lines = [
     d.job_no && `叫修編號：${d.job_no}`,
     d.cust_name && `客戶名稱：${d.cust_name}`,
@@ -50,15 +59,9 @@ function replyText(d, mode = 'client') {
     when && `\n【處理時間】\n${when}${until ? ` ～ ${until}` : ''}${d.hours ? `（${d.hours} 小時）` : ''}`,
     d.handling && `\n【處理說明】\n${d.handling}`,
     parts.length && `\n【零件更換】\n${parts.map((p) => `${p.name} x ${p.qty || 1}`).join('\n')}`,
+    total && !/^0+(\.0+)?$/.test(total) && `\n總金額(含稅)：${total}`,
     d.engineer && `\n工程人員：${d.engineer}`,
   ];
-  if (mode === 'internal') {
-    lines.push(
-      d.note && `\n【備註說明】\n${d.note}`,
-      d.total && `總金額(含稅)：${d.total}`,
-      ...(d.extra || []).map((e) => `${e.name}：${e.values.join('、')}`),
-    );
-  }
   return lines.filter(Boolean).join('\n');
 }
 

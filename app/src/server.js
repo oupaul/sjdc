@@ -179,7 +179,7 @@ app.get('/records/:id', (req, res) => {
   const mismatch = r.cloud_no && !r.confirmed
     ? db.prepare("SELECT cust_name FROM records WHERE source='cloud' AND job_id=? AND cust_name<>?").get(r.cloud_no, r.cust_name)?.cust_name : '';
   res.render('detail', { r, may, mismatch, ops: parts.OPS, history: r.source === 'draft' ? parts.history(r.id) : [], error: str(req.query.error), similar: may.push ? push.similar(r) : null,
-    client: replyText(r.data, 'client'), internal: replyText(r.data, 'internal') });
+    reply: replyText(r.data) });
 });
 
 app.get('/stock-tasks', async (req, res) => {
