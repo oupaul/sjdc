@@ -509,10 +509,10 @@ const ssoInfo = () => {
     cert: cert && { fingerprint: cert.fingerprint, expires: cert.expires, soon: Date.parse(cert.expires) - Date.now() < 60 * 86400000 },
   };
 };
-const adminView = (res, message = '', newKey = '') => {
+const adminView = (res, message = '', newKey = null) => {
   const part = parttime.partTimeIds();
   res.render('admin', {
-    message, newKey, apiKey: apikey.info(), mailInfo: { sender: mail.sender(), on: mail.enabled(), error: mail.lastError() }, inv: inventory.info(), apiIps: apikey.ips(), apiRejected: apikey.rejected(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
+    message, newKey, apiKeys: apikey.list(), API_SCOPES: apikey.SCOPES, mailInfo: { sender: mail.sender(), on: mail.enabled(), error: mail.lastError() }, inv: inventory.info(), sso: ssoInfo(), perms: perm.table(), SCOPED: perm.SCOPED, FLAGS: perm.FLAGS, SCOPES: perm.SCOPES,
     users: db.prepare('SELECT user_id,name,email,role,enabled,pass IS NOT NULL has_pass,sso_oid IS NOT NULL bound FROM users WHERE enabled=1 ORDER BY name').all()
       .map((u) => ({ ...u, asPartTime: u.role === 'engineer' && part.has(u.user_id) })),
   });
@@ -608,15 +608,30 @@ app.post('/admin/site', (req, res) => {
   res.locals.tabIcon = site.icon()?.v;
   adminView(res, '已儲存瀏覽器分頁設定');
 });
-app.post('/admin/apikey/generate', (req, res) => adminView(res, '', apikey.generate()));
-app.post('/admin/apikey/ips', (req, res) => {
-  const bad = apikey.saveIps(typeof req.body.ips === 'string' ? req.body.ips : '');
-  if (bad.length) return adminView(res, `IP 格式不正確，沒有儲存：${bad.join('、')}`);
-  adminView(res, apikey.ips().length ? '已儲存 API 允許的來源 IP' : '已取消 API 來源 IP 限制');
+// 金鑰原文只在產生當下顯示一次
+const keyInput = (body) => ({ name: str(body.name), scopes: body.scopes, ips: str(body.ips) });
+app.post('/admin/apikey/create', (req, res) => {
+  const made = apikey.create(keyInput(req.body));
+  if (made.error) return adminView(res, made.error);
+  res.locals.auditNote = made.name;
+  adminView(res, '', { name: made.name, key: made.key });
 });
-app.post('/admin/apikey/disable', (req, res) => {
-  apikey.disable();
-  adminView(res, '已停用 API 金鑰');
+app.post('/admin/apikey/save', (req, res) => {
+  const saved = apikey.update(req.body.id, keyInput(req.body));
+  res.locals.auditNote = saved.name;
+  adminView(res, saved.error || `已儲存「${saved.name}」的 API 設定`);
+});
+app.post('/admin/apikey/regenerate', (req, res) => {
+  const name = apikey.byId(req.body.id)?.name;
+  const made = apikey.regenerate(req.body.id);
+  if (made.error) return adminView(res, made.error);
+  res.locals.auditNote = name;
+  adminView(res, '', { name, key: made.key });
+});
+app.post('/admin/apikey/delete', (req, res) => {
+  const name = apikey.byId(req.body.id)?.name;
+  apikey.remove(req.body.id);
+  adminView(res, name ? `已刪除「${name}」的 API 金鑰` : '找不到這把金鑰');
 });
 
 let busy = false;

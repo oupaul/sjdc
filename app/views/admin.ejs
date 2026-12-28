@@ -76,29 +76,38 @@
   <% } %>
 </div>
 <div class="card">
-  <h2>績效系統 API 金鑰</h2>
-  <p class="hint">績效系統用這組金鑰讀取任務資料（唯讀）。<%= apiKey ? `已啟用，產生於 ${apiKey.at}。` : '目前未啟用。' %></p>
+  <h2>API 金鑰</h2>
+  <p class="hint">其他系統用金鑰讀取本系統的資料（唯讀，不扣筋斗雲額度）。每個系統一把，串接方式見專案的 docs/api.md。</p>
   <% if (newKey) { %>
-    <p class="notice">請現在複製到績效系統，離開本頁後無法再查看。</p>
-    <label>金鑰<input type="text" value="<%= newKey %>" readonly autocomplete="off"></label>
+    <p class="notice">請現在把「<%= newKey.name %>」的金鑰複製到對方系統，離開本頁後無法再查看。</p>
+    <label>金鑰<input type="text" value="<%= newKey.key %>" readonly autocomplete="off"></label>
   <% } %>
-  <div class="actions">
-    <form method="post" action="/admin/apikey/generate"<% if (apiKey) { %> data-confirm="舊金鑰會立刻失效，確定重新產生？"<% } %>>
-      <input type="hidden" name="_csrf" value="<%= csrf %>"><button><%= apiKey ? '重新產生' : '產生金鑰' %></button>
-    </form>
-    <% if (apiKey) { %>
-    <form method="post" action="/admin/apikey/disable" data-confirm="停用後績效系統將無法匯入，確定？">
-      <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="sub">停用</button>
-    </form>
-    <% } %>
-  </div>
-  <form method="post" action="/admin/apikey/ips">
-    <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <label>允許的來源 IP<textarea name="ips" rows="3" autocomplete="off" placeholder="例如 203.0.113.10 或 203.0.113.0/28"><%= apiIps.join('\n') %></textarea></label>
-    <p class="hint">一行一個 IP 或網段。填績效系統主機對外上網的 IP；留空代表不限制。<%= apiIps.length ? '目前只允許名單內的來源。' : '目前不限制來源。' %></p>
-    <% if (apiRejected) { %><p class="hint">最近一次被拒絕：<%= apiRejected.ip %>（<%= apiRejected.at %>）</p><% } %>
-    <div class="actions"><button class="sub">儲存來源 IP</button></div>
+  <% if (!apiKeys.length) { %><p class="hint">目前沒有任何金鑰，API 未啟用。</p><% } %>
+  <% for (const k of [...apiKeys, null]) { %>
+  <% if (k) { %>
+    <h3><%= k.name %></h3>
+    <p class="hint">產生於 <%= k.created %>；最後使用 <%= k.used || '尚未使用' %>。<%= k.ips.length ? '只允許名單內的來源。' : '目前不限制來源。' %></p>
+    <% if (k.rejected) { %><p class="hint">最近一次被拒絕：<%= k.rejected.ip %>（<%= k.rejected.at %>）</p><% } %>
+  <% } else { %><h3>新增金鑰</h3><% } %>
+  <form method="post" action="/admin/apikey/<%= k ? 'save' : 'create' %>">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><% if (k) { %><input type="hidden" name="id" value="<%= k.id %>"><% } %>
+    <label>系統名稱<input name="name" value="<%= k ? k.name : '' %>" maxlength="40" required></label>
+    <% for (const s in API_SCOPES) { %><label class="check"><input type="checkbox" name="scopes" value="<%= s %>" <%= k && k.scopes.includes(s) ? 'checked' : '' %>><%= API_SCOPES[s] %></label><% } %>
+    <label>允許的來源 IP<textarea name="ips" rows="2" autocomplete="off" placeholder="例如 127.0.0.1 或 203.0.113.0/28"><%= k ? k.ips.join('\n') : '' %></textarea></label>
+    <p class="hint">一行一個 IP 或網段，留空代表不限制。</p>
+    <div class="actions"><button class="<%= k ? 'sub' : '' %>"><%= k ? '儲存設定' : '新增並產生金鑰' %></button></div>
   </form>
+  <% if (k) { %>
+  <div class="actions">
+    <form method="post" action="/admin/apikey/regenerate" data-confirm="舊金鑰會立刻失效，確定重新產生？">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="id" value="<%= k.id %>"><button class="sub">重新產生金鑰</button>
+    </form>
+    <form method="post" action="/admin/apikey/delete" data-confirm="刪除後這個系統將無法再讀取資料，確定？">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="id" value="<%= k.id %>"><button class="sub">刪除</button>
+    </form>
+  </div>
+  <% } %>
+  <% } %>
 </div>
 <div class="card scroll">
   <h2>角色權限</h2>

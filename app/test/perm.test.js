@@ -59,7 +59,7 @@ test('各角色的選單、頁面與資料範圍', async (t) => {
   assert.ok((await lead.get('/attendance')).text.includes('員boss'));
 
   // 管理與同步動作一律擋下
-  for (const url of ['/admin/perms', '/admin/role', '/admin/password', '/admin/apikey/generate', '/admin/sync/users',
+  for (const url of ['/admin/perms', '/admin/role', '/admin/password', '/admin/apikey/create', '/admin/sync/users',
     '/admin/sync/jobs', '/admin/sync/customers', '/admin/attendance/sync', '/admin/parttime/sync', '/admin/tasks/sync',
     '/admin/attendance/calendar', '/admin/parttime/members', '/ADMIN/sync/jobs']) {
     assert.strictEqual((await lead.post(url)).status, 403, url);

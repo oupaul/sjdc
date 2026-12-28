@@ -1,7 +1,7 @@
 # HANDOFF（目前狀態，每次覆寫成最新）
 
 ## 更新時間 / 使用工具
-2026-12-26 / Claude Code
+2026-12-28 / Claude Code
 
 ## 目前目標
 正式機已上線（https://sjdc.ai4ou.com），進行上線後設定。
@@ -29,6 +29,8 @@
 - 版面：清單類頁面最寬 1600px、填寫與閱讀頁 1040px 置中（`views/head.ejs` 的 `wide-page` 清單）。已 commit，正式機待 `update.sh`
 - 系統內「使用說明」頁（`/help`，`app/views/help.ejs`）；功能有變動要跟著改。已 commit，正式機待 `update.sh`
 - 深色模式：側欄「外觀」可選跟隨裝置／淺色／深色（cookie `theme`；顏色變數在 `public/style.css` 開頭，深色兩段要一致）。已 commit，正式機待 `update.sh`
+
+- 資料讀取 API（`docs/api.md`）：金鑰改為每個系統一把（表 `api_keys`，範圍：任務／客戶／聯絡人，各自 IP 白名單），新增 `GET /api/v1/customers`、`/customers/:id`。舊的績效金鑰啟動時自動搬入，不用重設。已部署 sjdc-test，已 commit，正式機待 `update.sh`
 
 ## 進行中（含檔案路徑）
 - 庫存系統連線：正式機連不到公開網域（反向代理在另一網段，同網段繞回對外 IP 會逾時），系統設定改填內網位址 `http://10.201.15.16:8884`，使用者確認可用
