@@ -12,6 +12,7 @@ test('回覆文字含總金額，不含備註與其他欄位', () => {
   const d = { job_no: '1', handling: '已處理', note: '內部秘密', total: '999', extra: [{ name: 'x', values: ['隱藏'] }] };
   assert.match(replyText(d), /總金額\(含稅\)：999/);
   assert.doesNotMatch(replyText(d), /內部秘密|隱藏/);
+  assert.doesNotMatch(replyText({ contact: '王小明', phone: '0900' }), /聯絡人|王小明|0900/);
   for (const total of ['', '0', '0.00']) assert.doesNotMatch(replyText({ total }), /總金額/);
 });
 

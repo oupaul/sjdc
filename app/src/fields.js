@@ -54,7 +54,6 @@ function replyText(d) {
   const lines = [
     d.job_no && `叫修編號：${d.job_no}`,
     d.cust_name && `客戶名稱：${d.cust_name}`,
-    d.contact && `聯絡人：${d.contact}`,
     d.need && `\n【需求說明】\n${d.need}`,
     when && `\n【處理時間】\n${when}${until ? ` ～ ${until}` : ''}${d.hours ? `（${d.hours} 小時）` : ''}`,
     d.handling && `\n【處理說明】\n${d.handling}`,
