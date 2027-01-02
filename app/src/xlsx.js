@@ -1,4 +1,4 @@
-// 只寫出單一工作表的最小 xlsx（zip 不壓縮），避免多裝套件
+// 最小的 xlsx 寫出（zip 不壓縮）與讀取第一張工作表，避免多裝套件
 const zlib = require('node:zlib');
 
 function zip(files) {
@@ -50,14 +50,79 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const P = 'http://schemas.openxmlformats.org/package/2006';
 const M = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 
-function toXlsx(rows) {
+// more：其他工作表 [[名稱, 列], …]
+function toXlsx(rows, name = '維護紀錄', more = []) {
+  const sheets = [[name, rows], ...more];
+  const each = (f) => sheets.map((sheet, i) => f(sheet, i + 1)).join('');
   return zip([
-    ['[Content_Types].xml', `${X}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${M}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${M}.worksheet+xml"/></Types>`],
+    ['[Content_Types].xml', `${X}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${M}.sheet.main+xml"/>${each((_, n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${M}.worksheet+xml"/>`)}</Types>`],
     ['_rels/.rels', `${X}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml', `${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets><sheet name="維護紀錄" sheetId="1" r:id="rId1"/></sheets></workbook>`],
-    ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
-    ['xl/worksheets/sheet1.xml', `${X}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((r, i) => row(r, i + 1)).join('')}</sheetData></worksheet>`],
+    ['xl/workbook.xml', `${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${each(([title], n) => `<sheet name="${esc(title)}" sheetId="${n}" r:id="rId${n}"/>`)}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${P}/relationships">${each((_, n) => `<Relationship Id="rId${n}" Type="${R}/worksheet" Target="worksheets/sheet${n}.xml"/>`)}</Relationships>`],
+    ...sheets.map(([, list], i) => [`xl/worksheets/sheet${i + 1}.xml`, `${X}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${list.map((r, n) => row(r, n + 1)).join('')}</sheetData></worksheet>`]),
   ]);
 }
 
-module.exports = { toXlsx };
+const LIMIT = 5 * 1024 * 1024; // 解壓後單一檔案上限，擋壓縮炸彈
+
+function unzip(buf) {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('not a zip');
+  const files = new Map();
+  let at = buf.readUInt32LE(end + 16);
+  for (let i = buf.readUInt16LE(end + 10); i > 0; i--) {
+    const method = buf.readUInt16LE(at + 10), size = buf.readUInt32LE(at + 20), n = buf.readUInt16LE(at + 28);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.toString('utf8', at + 46, at + 46 + n);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    files.set(name, () => {
+      const data = buf.subarray(start, start + size);
+      return (method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: LIMIT }) : data).toString('utf8');
+    });
+    at += 46 + n + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+  return files;
+}
+
+const unesc = (v) => v.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (all, k) => {
+  if (k[0] !== '#') return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[k.toLowerCase()] ?? all;
+  const code = k[1] === 'x' || k[1] === 'X' ? parseInt(k.slice(2), 16) : Number(k.slice(1));
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
+// 一格可能分成多段不同格式的文字；注音標示（rPh）不算內容
+const text = (xml) => unesc([...xml.replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => m[1]).join(''))
+  .replace(/_x000D_/g, '').replace(/\r\n?/g, '\n');
+const colIndex = (letters) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+
+// 回傳第一張工作表的列（依列號擺放）；數值格回傳 number，其他回傳字串
+function readXlsx(buf) {
+  const files = unzip(buf);
+  const load = (name) => files.get(name)?.() || '';
+  const first = /<sheet\s[^>]*r:id="([^"]+)"/.exec(load('xl/workbook.xml'))?.[1];
+  const rel = [...load('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\s[^>]*>/g)].map((m) => m[0]).find((r) => r.includes(`Id="${first}"`));
+  const target = /Target="([^"]+)"/.exec(rel || '')?.[1] || 'worksheets/sheet1.xml';
+  const sheet = load(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+  if (!sheet) throw new Error('no sheet');
+  const shared = [...load('xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => text(m[1]));
+  const rows = [];
+  for (const [, n, body] of sheet.matchAll(/<row\s[^>]*?r="(\d+)"[^>]*?(?<!\/)>([\s\S]*?)<\/row>/g)) {
+    if (Number(n) > 10000) break;
+    const cells = [];
+    for (const [, attrs, inner = ''] of body.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = /r="([A-Z]{1,3})\d+"/.exec(attrs)?.[1];
+      if (!ref) continue;
+      const type = /t="(\w+)"/.exec(attrs)?.[1] || 'n';
+      const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      let value = '';
+      if (type === 'inlineStr') value = text(inner);
+      else if (v !== undefined && type === 's') value = shared[Number(v)] ?? '';
+      else if (v !== undefined) value = type === 'n' ? Number(v) : text(`<t>${v}</t>`);
+      cells[colIndex(ref)] = value;
+    }
+    rows[Number(n) - 1] = cells;
+  }
+  return rows;
+}
+
+module.exports = { toXlsx, readXlsx };

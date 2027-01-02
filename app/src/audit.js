@@ -7,7 +7,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS audit(
 
 // 路由對應的動作名稱；沒列到的 POST 仍會以路徑記下，不會漏掉
 const ACTIONS = {
-  '/logout': '登出', '/save': '儲存草稿',
+  '/logout': '登出', '/save': '儲存草稿', '/import/preview': '匯入預覽', '/import/confirm': '批次匯入',
   '/records/:id/submit': '送審', '/records/:id/withdraw': '撤回送審', '/records/:id/push': '送到筋斗雲',
   '/records/:id/reject': '退回', '/records/:id/push-reset': '重新開放送出', '/records/:id/logged': '人工標記', '/records/:id/delete': '刪除草稿',
   '/stock-tasks/:id/done': '出庫確認', '/stock-tasks/:id/return': '登記退回', '/stock-tasks/:id/resend': '重新送庫存申請', '/stock-tasks/:id/cancel': '取消退回登記',

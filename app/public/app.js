@@ -28,6 +28,18 @@ document.querySelector('[data-icon]')?.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+// 匯入的 Excel 同樣轉成文字欄位送出；讀完之前不能按上傳
+document.querySelector('[data-upload]')?.addEventListener('change', (e) => {
+  const input = e.target, hidden = input.form.elements.namedItem('file'), button = input.form.querySelector('button'), file = input.files[0];
+  hidden.value = '';
+  if (!file) return;
+  if (file.size > 1024 * 1024) { input.value = ''; window.alert('檔案需在 1 MB 以內'); return; }
+  button.disabled = true;
+  const reader = new FileReader();
+  reader.onload = () => { hidden.value = reader.result; button.disabled = false; };
+  reader.readAsDataURL(file);
+});
+
 // 網頁通知：每分鐘查一次，有新的就跳提示（已開啟桌面通知時一併跳出）
 if (document.querySelector('[data-notify]')) (() => {
   const link = document.querySelector('a[href="/notifications"]');

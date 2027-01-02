@@ -31,7 +31,7 @@ async function signIn(id) {
 }
 const statuses = async (who, urls) => Object.fromEntries(await Promise.all(urls.map(async (u) => [u, (await who.get(u)).status])));
 const menu = (html) => [...html.split('<nav')[1].split('</nav>')[0].matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-const PAGES = ['/notifications', '/', '/new', '/review', '/stock-tasks', '/attendance', '/parttime', '/tasks', '/tasks.xlsx', '/sync', '/admin', '/audit', '/help'];
+const PAGES = ['/notifications', '/', '/new', '/import', '/review', '/stock-tasks', '/attendance', '/parttime', '/tasks', '/tasks.xlsx', '/sync', '/admin', '/audit', '/help'];
 
 test('各角色的選單、頁面與資料範圍', async (t) => {
   const server = app.listen(0, '127.0.0.1');
@@ -41,10 +41,10 @@ test('各角色的選單、頁面與資料範圍', async (t) => {
   const [boss, lead, eng, pt] = await Promise.all(['boss', 'lead', 'eng', 'pt'].map(signIn));
 
   assert.deepStrictEqual(menu((await boss.get('/')).text), PAGES.filter((p) => p !== '/tasks.xlsx'));
-  assert.deepStrictEqual(menu((await lead.get('/')).text), ['/notifications', '/', '/new', '/review', '/stock-tasks', '/attendance', '/parttime', '/help']);
-  assert.deepStrictEqual(menu((await eng.get('/')).text), ['/notifications', '/', '/new', '/stock-tasks', '/attendance', '/help']);
-  assert.deepStrictEqual(menu((await pt.get('/')).text), ['/notifications', '/', '/new', '/stock-tasks', '/parttime', '/help']);
-  assert.deepStrictEqual(await statuses(eng, PAGES), { '/notifications': 200, '/': 200, '/new': 200, '/stock-tasks': 200, '/review': 403, '/attendance': 200, '/parttime': 403, '/tasks': 403, '/tasks.xlsx': 403, '/sync': 403, '/admin': 403, '/audit': 403, '/help': 200 });
+  assert.deepStrictEqual(menu((await lead.get('/')).text), ['/notifications', '/', '/new', '/import', '/review', '/stock-tasks', '/attendance', '/parttime', '/help']);
+  assert.deepStrictEqual(menu((await eng.get('/')).text), ['/notifications', '/', '/new', '/import', '/stock-tasks', '/attendance', '/help']);
+  assert.deepStrictEqual(menu((await pt.get('/')).text), ['/notifications', '/', '/new', '/import', '/stock-tasks', '/parttime', '/help']);
+  assert.deepStrictEqual(await statuses(eng, PAGES), { '/notifications': 200, '/': 200, '/new': 200, '/import': 200, '/stock-tasks': 200, '/review': 403, '/attendance': 200, '/parttime': 403, '/tasks': 403, '/tasks.xlsx': 403, '/sync': 403, '/admin': 403, '/audit': 403, '/help': 200 });
   assert.strictEqual((await pt.get('/attendance')).to, '/parttime');
   assert.strictEqual((await pt.get('/attendance.csv')).status, 403);
 

@@ -1,0 +1,39 @@
+<%- include('head') %>
+<h1>批次匯入維護記錄單</h1>
+<% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
+<% if (done) { %>
+<div class="card" role="status">
+  <p class="notice">已建立 <%= done.length %> 筆草稿（<%= done[0] %><% if (done.length > 1) { %> ～ <%= done.at(-1) %><% } %>）。</p>
+  <% if (can.records !== 'none') { %><p><a class="btn" href="/?src=draft">查看草稿</a></p><% } %>
+</div>
+<% } %>
+<div class="card">
+  <p class="hint">匯入只會建立本系統草稿，不會送到筋斗雲，也不扣額度。一次最多 <%= max %> 列；有任何一列錯誤就整批不匯入。</p>
+  <p><a class="btn sub" href="/import/template.xlsx">下載 Excel 範本</a></p>
+  <form method="post" action="/import/preview">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="file" value="">
+    <label>填好的 Excel 檔（1 MB 以內）<input type="file" accept=".xlsx" data-upload required></label>
+    <div class="actions"><button>上傳並檢查</button></div>
+  </form>
+</div>
+<% if (items) { const bad = items.filter((i) => i.errors.length).length; %>
+<h2>檢查結果：<%= items.length %> 列<% if (bad) { %>，<%= bad %> 列有錯誤<% } %></h2>
+<div class="card scroll">
+  <table>
+    <tr><th>Excel 列</th><th>叫修編號</th><th>叫修日期</th><th>客戶名稱</th><th>工程人員</th><th>需求說明</th><th>零件</th><th>金額</th><th>歸屬</th><th>檢查</th></tr>
+    <% for (const i of items) { const d = i.data; %>
+    <tr><td><%= i.line %></td><td><%= d.job_no || '自動' %></td><td><%= d.call_date %></td><td class="wrap"><%= d.cust_name %></td><td><%= d.engineer %></td>
+      <td class="wrap"><%= d.need.length > 60 ? d.need.slice(0, 60) + '…' : d.need %></td>
+      <td class="wrap"><%= d.parts.map((p) => `${p.name} x ${p.qty || 1}`).join('、') %></td><td><%= d.total %></td><td><%= i.ownerName %></td>
+      <td class="wrap"><% for (const m of i.errors) { %><div class="error">錯誤：<%= m %></div><% } %><% for (const m of i.warnings) { %><div class="hint">注意：<%= m %></div><% } %><% if (!i.errors.length && !i.warnings.length) { %>可匯入<% } %></td></tr>
+    <% } %>
+  </table>
+</div>
+<% if (bad) { %><p class="error">請修正 Excel 後重新上傳。</p><% } else { %>
+<form method="post" action="/import/confirm">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="data" value="<%= data %>">
+  <p><button>確認匯入 <%= items.length %> 筆</button></p>
+</form>
+<% } %>
+<% } %>
+<%- include('foot') %>

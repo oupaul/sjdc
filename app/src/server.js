@@ -18,6 +18,7 @@ const mail = require('./mail');
 const notify = require('./notify');
 const audit = require('./audit');
 const parts = require('./parts');
+const importer = require('./importer');
 const stocksync = require('./stocksync');
 
 const app = express();
@@ -44,6 +45,8 @@ app.get('/site-icon', (req, res) => {
   res.type(icon.type).send(Buffer.from(icon.data, 'base64'));
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
+// 匯入頁要帶整個 Excel 檔，放寬上限；其他頁面維持 200kb
+app.use('/import', express.urlencoded({ extended: false, limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '200kb' }));
 
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -389,6 +392,41 @@ app.post('/save', need('create'), (req, res) => {
     VALUES('draft',?,?,?,?,?,?)`)
     .run(data.job_no, `,${req.user.user_id},`, data.cust_name, data.call_date, JSON.stringify(data), stamp);
   res.redirect(req.user.perm.records === 'none' ? '/new' : `/records/${info.lastInsertRowid}`);
+});
+
+// 批次匯入：上傳 → 預覽檢查 → 確認建立草稿
+const importView = (res, locals = {}) => res.render('import', { items: null, data: '', error: '', done: null, max: importer.MAX_ROWS, ...locals });
+app.get('/import', need('create'), (req, res) => importView(res));
+app.get('/import/template.xlsx', need('create'), (req, res) =>
+  res.attachment('維護記錄單匯入範本.xlsx').send(importer.template()));
+app.post('/import/preview', need('create'), (req, res) => {
+  try {
+    const base64 = /^data:[^,]*;base64,(.+)$/.exec(str(req.body.file))?.[1];
+    if (!base64) return importView(res, { error: '請選擇 Excel 檔' });
+    const rows = importer.read(Buffer.from(base64, 'base64'));
+    res.locals.auditNote = `${rows.length} 列`;
+    importView(res, { items: importer.check(rows, req.user), data: JSON.stringify(rows) });
+  } catch (e) {
+    if (!e.expose) throw e;
+    importView(res, { error: e.message });
+  }
+});
+app.post('/import/confirm', need('create'), (req, res) => {
+  let rows;
+  try { rows = JSON.parse(str(req.body.data)); } catch { rows = null; }
+  if (!Array.isArray(rows) || !rows.length || rows.length > importer.MAX_ROWS || !rows.every((r) => r && typeof r === 'object')) {
+    return importView(res, { error: '資料不完整，請重新上傳' });
+  }
+  const items = importer.check(rows, req.user);
+  if (items.some((i) => i.errors.length)) return importView(res, { items, data: JSON.stringify(rows), error: '資料有變動，請修正後重新上傳' });
+  try {
+    const done = importer.save(rows, items, req.user);
+    res.locals.auditNote = `建立 ${done.length} 筆草稿：${done[0]}～${done.at(-1)}`;
+    importView(res, { done });
+  } catch (e) {
+    if (!e.expose) throw e;
+    importView(res, { error: e.message });
+  }
 });
 
 // 考勤：依權限只看自己或全部
